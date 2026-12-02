@@ -17,7 +17,9 @@
 # --gateway-policy is the gateway's configuration. --tier-record is the AI
 # risk-tier record (ascent-governance), which scales every severity: the
 # severities below are for tier 3, one level lighter at tier 2, two at tier 1,
-# never below Low. Each --app-root is another application of the repository:
+# never below Low; with no record, or one that is incomplete or not signed,
+# tier 3, and the summary line says why. Each --app-root is another application
+# of the repository:
 # code under a root deeper than --root that belongs to another application is not
 # this one's.
 #

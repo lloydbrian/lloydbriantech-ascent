@@ -50,6 +50,19 @@ matrix() {
   mk m1-ignored py-agent; put m1-ignored tests/test_router.py 'MODEL = "gpt-4o"'; put m1-ignored docs/notes.md 'We use "gpt-4o".'
   put m1-ignored agent/test_loop.py 'M = "gpt-4o"'; put m1-ignored agent/notes.py '# "gpt-4o" was slower'
   put m1-ignored web/router.test.ts 'const m = "gpt-4o";'; put m1-ignored tests/helpers.py 'MODEL = "gpt-4o"'; py m1-ignored; expect_pass m1-ignored
+  # a model named in a trailing comment is not code; a # or // inside a string, or a # that is not after a space, does not start one
+  mk m1-trailing py-agent; put m1-trailing agent/extra.py 'RETRIES = 3  # "gpt-4o" was slower'; put m1-trailing web/r.ts 'const n = 3; // "gpt-4o" was slower'
+  put m1-trailing agent/sep.py 's = "a#b"  # "gpt-4o" was slower'; py m1-trailing; expect_pass m1-trailing
+  mk m1-private py-agent; put m1-private web/m.ts 'this.#model = "gpt-4o";'; py m1-private; expect_only m1-private AI-M1 Medium; has m1-private '[support-assistant] web/m.ts:1'
+  mk m1-hash-in-string py-agent; put m1-hash-in-string agent/extra.py 'URL = "see #a"; M = "gpt-4o"'; py m1-hash-in-string; expect_only m1-hash-in-string AI-M1 Medium
+  mk m1-slashes-in-string py-agent; put m1-slashes-in-string web/u.ts 'const u = "https://x"; const m = "gpt-4o";'; py m1-slashes-in-string; expect_only m1-slashes-in-string AI-M1 Medium
+  # the comment marker is the file's own: // in Python is floor division, # in TS/JS starts a private name
+  mk m1-floor-div py-agent; put m1-floor-div agent/router.py 'N = budget // 2; M = "gpt-4o"'; py m1-floor-div; expect_only m1-floor-div AI-M1 Medium
+  mk m1-static-private py-agent; put m1-static-private web/bot.ts '  static #MODEL = "gpt-4o";'; py m1-static-private; expect_only m1-static-private AI-M1 Medium
+  mk m1-regex-slashes py-agent; put m1-regex-slashes web/re.ts 'const re = /a\//; const m = "gpt-4o";'; py m1-regex-slashes; expect_only m1-regex-slashes AI-M1 Medium
+  # a commented-out tool is not a tool: whole comment lines are skipped
+  mk tool-commented py-agent; put tool-commented agent/old.py '# t = tool("lookup_order", "Find an order")'
+  put tool-commented web/old.ts '// export const t = tool("lookup_order", "Find an order", {}, f);'; py tool-commented; expect_pass tool-commented
   # test data, wherever it sits, is not the application (as detect-ai skips it): no model name, tool or call counts
   mk m1-fixtures py-agent; put m1-fixtures src/fixtures/sample.py "$(printf 'MODEL = "gpt-4o"\n@tool\ndef refund_everything(x):\n    return client.chat.completions.create(model=MODEL, messages=[])')"
   put m1-fixtures pkg/testdata/t.py 'r = client.messages.create(model="claude-sonnet-5-5", messages=[])'; put m1-fixtures web/__fixtures__/m.ts 'const m = "gpt-4o";'
@@ -173,6 +186,23 @@ def lookup_order(order: str) -> str:
   mk s-tier1 ts-workflow; edit s-tier1 "$D" "$(drop '| baseline value |')"; edit s-tier1 "$TT" "$(subst '| tier | 2 |' '| tier | 1 |')"
   ts s-tier1; expect_only s-tier1 AI-V1 Low; expect_rc s-tier1 0
   mk s-tier2 ts-workflow; edit s-tier2 "$D" "$(drop '| baseline value |')"; ts s-tier2; expect_only s-tier2 AI-V1 Medium; expect_rc s-tier2 0
+  # a tier record no person signed, or one missing a field, lowers nothing: tier 3, with the reason
+  mk s-unsigned ts-workflow; edit s-unsigned "$D" "$(drop '| baseline value |')"; edit s-unsigned "$TT" "$(subst '| tier | 2 |' '| tier | 1 |')"
+  edit s-unsigned "$TT" "$(subst '| decided_by | ana-lopez |' '| decided_by | |')"; ts s-unsigned; has s-unsigned 'FAIL  AI-V1  High'; expect_rc s-unsigned 1
+  has s-unsigned "finding(s), tier 3 ($TT is not signed: decided_by is empty)"
+  pyedit s-guess "$PT" '| tier | 3 |' '| tier | 1 |'; edit s-guess "$PT" "$(subst '| decided_by | ana-lopez |' '| decided_by | ana-lopez # guess |')"
+  edit s-guess "$D" "$(drop '| baseline value |')"; py s-guess; expect_only s-guess AI-V1 High; has s-guess 'tier 3 (docs/governance/ai-tier/support-assistant.md is not signed: decided_by is empty)'
+  mk s-undated ts-workflow; edit s-undated "$D" "$(drop '| baseline value |')"; edit s-undated "$TT" "$(subst '| decided_on | 2026-11-20 |' '| decided_on | soon |')"
+  ts s-undated; has s-undated 'FAIL  AI-V1  High'; has s-undated "tier 3 ($TT is not signed: decided_on is not a real date)"
+  mk s-partial ts-workflow; edit s-partial "$D" "$(drop '| baseline value |')"; edit s-partial "$TT" "$(drop '| review_by |')"
+  ts s-partial; has s-partial 'FAIL  AI-V1  High'; has s-partial "tier 3 ($TT has no review_by row)"
+  mk s-norecord ts-workflow; edit s-norecord "$D" "$(drop '| baseline value |')"; run s-norecord --app ticket-router --root . --design $D --tier-record docs/none.md .
+  has s-norecord 'FAIL  AI-V1  High'; has s-norecord 'tier 3 (docs/none.md cannot be read)'
+  mk s-signed ts-workflow; ts s-signed; has s-signed 'check-ai-design: [ticket-router] 0 finding(s), tier 2'; lacks s-signed 'tier 2 ('
+  # a repeated row: the last one counts, as ascent-governance reads the record
+  mk s-repeated ts-workflow; edit s-repeated "$D" "$(drop '| baseline value |')"; edit s-repeated "$TT" "$(subst '| tier | 2 |' '| tier | 1 |')"
+  edit s-repeated "$TT" '{ print } index($0, "| tier | 1 |") { print "| tier | 3 | raised: decisions about people |" }'; ts s-repeated
+  has s-repeated 'FAIL  AI-V1  High'; has s-repeated 'finding(s), tier 3'
   mk s-none ts-workflow; edit s-none "$D" "$(drop '| baseline value |')"; run s-none --app ticket-router --root . --design $D .
   has s-none 'FAIL  AI-V1  High'; has s-none 'FAIL  AI-M3  Medium'; expect_rc s-none 1
   mk s-thr py-agent; run s-thr --app support-assistant --root . --design $D --tier-record $PT --prompts prompts --golden tests/evals/golden --threshold Medium .

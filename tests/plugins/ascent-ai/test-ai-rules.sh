@@ -25,6 +25,8 @@
 #   R10 every $PLUGIN_ROOT/<path> and every relative link a skill or the agent
 #       names exists
 #   R11 the four lens tables name the AI behavior lens with ascent-ai:ai-reviewer
+#   R12 the agent, ai-review and the rules reference use a tier record only when it
+#       is whole and signed, as the scripts do (tier_of in scripts/lib/common.awk)
 #
 # Prints "test-ai-rules: N/N PASS" last (make/test-plugins.sh T11 requires it).
 # Portable: bash 3.2+, GNU/Linux and BSD/macOS.
@@ -139,6 +141,12 @@ done
 # R11 the AI behavior lens, in all four tables
 for f in "$ROOT/docs/framework/OWNERSHIP.md" "$ROOT/plugins/ascent-delivery/skills/delivery-loop/SKILL.md" "$ROOT/plugins/ascent-delivery/skills/delivery-loop/references/review-lenses.md" "$ROOT/plugins/ascent-delivery/README.md"; do
   if grep -Eq '^\| AI behavior \| `ascent-ai:ai-reviewer`' "$f"; then ok; else bad "R11 ${f#"$ROOT"/} has no AI behavior lens row for ascent-ai:ai-reviewer"; fi
+done
+
+# R12 an incomplete or unsigned tier record counts as tier 3, in every text that rates
+for f in "$AGENT" "$REVIEW" "$PLUGIN/references/ai-rules.md"; do
+  if grep -q 'incomplete or not signed' "$f"; then ok; else bad "R12 $(rel "$f") does not say an incomplete or unsigned tier record counts as tier 3"; fi
+  if grep -q 'irreversible while a signed tier record says tier 1 or 2' "$f"; then ok; else bad "R12 $(rel "$f") has no AI-A5 row for a signed tier record"; fi
 done
 
 printf "test-ai-rules: %s/%s PASS\n" "$PASS" "$((PASS + FAIL))"

@@ -2,7 +2,7 @@
 
 The phase plan from v0.1-alpha to v1.0. Each phase has explicit exit criteria. No phase begins without the literal "Proceed with Phase N" signal; the framework dogfoods its own phase-delivery discipline.
 
-**Current state:** v0.4.27 (the AI lifecycle: `ascent-ai` 0.1.0, `ascent-governance` 0.3.0's AI risk tier, `ascent-security` 0.5.0's red-team results and AI threats, the hook's paid-compute and MCP GitHub-write blocks, and `ascent-delivery` 0.3.0's `code-reviewer`), November 25, 2026. Next, by the operator's order of 2026-11-22: Phase 4 (which awaits its go-signal), Phase 5 and `ascent-node-stack`. What ASCENT can do today, plugin by plugin: [CAPABILITY-MAP.md](CAPABILITY-MAP.md).
+**Current state:** v0.4.28 (the seven minors deferred from v0.4.27, the AI lifecycle release, fixed in `ascent-ai` 0.1.1, `ascent-security` 0.5.1, `ascent-delivery` 0.3.1 and `ascent-governance` 0.3.1), November 27, 2026. Next, by the operator's order of 2026-11-22: Phase 4 (which awaits its go-signal), Phase 5 and `ascent-node-stack`. What ASCENT can do today, plugin by plugin: [CAPABILITY-MAP.md](CAPABILITY-MAP.md).
 
 ## Plugin roadmap
 
@@ -10,8 +10,8 @@ Since v0.4.2, ASCENT also ships its checks as Claude Code plugins that work in a
 
 | Rank | Plugin | Scope | Status |
 |---|---|---|---|
-| — | `ascent-security` | `.env` discipline, credentials, container privilege, headers, dynamic code; 0.2.0 adds dependency checks and an offline vulnerability scan (`SEC-D1`–`D10`, ADR-014, ADR-016); 0.3.0 adds live security testing and the threat model (`SEC-L1`–`L10`, `SEC-T1`–`T4`, ADR-026); 0.4.0 adds `check-env.sh` (`SEC-E1`–`E3`, ADR-028) | ✅ v0.4.2, 0.1.1 in v0.4.3, 0.2.0 in v0.4.9, 0.3.0 in v0.4.22, 0.4.0 in v0.4.24, 0.5.0 in v0.4.27 |
-| — | `ascent-delivery` | The delivery loop and the operator-boundary hook; 0.2.0 adds a person's acceptance sign-off, checked before prod (`DEL-A1`–`A3`, ADR-024); 0.2.1 adds the Decisions and Documentation lenses (ADR-027); 0.2.2 checks the launch evidence before prod (ADR-028) | ✅ v0.4.3, 0.1.3 in v0.4.11, 0.2.0 in v0.4.20, 0.2.1 in v0.4.23, 0.2.2 in v0.4.24, 0.3.0 in v0.4.27 |
+| — | `ascent-security` | `.env` discipline, credentials, container privilege, headers, dynamic code; 0.2.0 adds dependency checks and an offline vulnerability scan (`SEC-D1`–`D10`, ADR-014, ADR-016); 0.3.0 adds live security testing and the threat model (`SEC-L1`–`L10`, `SEC-T1`–`T4`, ADR-026); 0.4.0 adds `check-env.sh` (`SEC-E1`–`E3`, ADR-028) | ✅ v0.4.2, 0.1.1 in v0.4.3, 0.2.0 in v0.4.9, 0.3.0 in v0.4.22, 0.4.0 in v0.4.24, 0.5.0 in v0.4.27, 0.5.1 in v0.4.28 |
+| — | `ascent-delivery` | The delivery loop and the operator-boundary hook; 0.2.0 adds a person's acceptance sign-off, checked before prod (`DEL-A1`–`A3`, ADR-024); 0.2.1 adds the Decisions and Documentation lenses (ADR-027); 0.2.2 checks the launch evidence before prod (ADR-028) | ✅ v0.4.3, 0.1.3 in v0.4.11, 0.2.0 in v0.4.20, 0.2.1 in v0.4.23, 0.2.2 in v0.4.24, 0.3.0 in v0.4.27, 0.3.1 in v0.4.28 |
 | 1 | `ascent-architecture` | Quality attributes, design principles, deployment options and cost | ✅ v0.4.4; 0.2.0 in v0.4.8; 0.2.1 in v0.4.20 |
 | 2 | `ascent-ux` | WCAG 2.2 evidence, design tokens, design directions; 0.3.0 adds flow integrity and reliability under four principles (`UX-F`, `UX-R`, `UX-P`, ADR-022) | ✅ v0.4.5; 0.2.0 in v0.4.8; 0.3.0 in v0.4.15; 0.3.1 in v0.4.20 |
 | 3 | `ascent-ops` | Secure IaC configuration, zero-touch runbooks, operations manuals; 0.3.0 adds recovery drills and readiness exercises (`OPS-R`, `OPS-X`, ADR-014, ADR-020) | ✅ v0.4.6; 0.2.0 in v0.4.8; 0.3.0 in v0.4.12 |
@@ -19,8 +19,8 @@ Since v0.4.2, ASCENT also ships its checks as Claude Code plugins that work in a
 | 5 | `ascent-session` | Session resume, capture and handoff from the repository's records; decisions dated and append-only, personal state out of git (`SES-S1`–`S6`, ADR-027) | ✅ v0.4.23 |
 | 6 | `ascent-adr` | ADRs in the repository's own format; the record checked against git history, and the constraints accepted ADRs declare (`DEC-S1`–`S8`, `DEC-C1`–`C3`, ADR-027) | ✅ v0.4.23 |
 | 7 | `ascent-docs` | Documentation findability, drift against the repository, stubs and onboarding (`DOC-L1`–`L5`, `DOC-P1`–`P4`, `DOC-R1`–`R6`, ADR-027) | ✅ v0.4.23 |
-| — | `ascent-governance` | Launch readiness for one environment at a time: floors of fresh checks and dated reviews, every waiver in one view, a launch record only a person signs, and a checker for a project's own CI (`GOV-S1`–`S2`, `GOV-L1`–`L5`, `GOV-W1`–`W4`, `GOV-R1`–`R4`, ADR-028); 0.2.0 gives a check that fails with only Medium or Low findings a condition, not a NO-GO (ADR-029); 0.2.1 rates an exit 2 without the checker's own message as a checker that stopped without finishing (ADR-030) | ✅ v0.4.24; 0.2.0 in v0.4.25; 0.2.1 in v0.4.26; 0.3.0 in v0.4.27 |
-| 8 | `ascent-ai` | AI applications that earn their place: the least autonomy that does the job, declarations held to the code, evals and retrieval held to their targets, tracing, gateway and spend, every severity scaled by a risk tier a person signs (`AI-V` to `AI-C`, ADR-031) | ✅ v0.4.27 |
+| — | `ascent-governance` | Launch readiness for one environment at a time: floors of fresh checks and dated reviews, every waiver in one view, a launch record only a person signs, and a checker for a project's own CI (`GOV-S1`–`S2`, `GOV-L1`–`L5`, `GOV-W1`–`W4`, `GOV-R1`–`R4`, ADR-028); 0.2.0 gives a check that fails with only Medium or Low findings a condition, not a NO-GO (ADR-029); 0.2.1 rates an exit 2 without the checker's own message as a checker that stopped without finishing (ADR-030) | ✅ v0.4.24; 0.2.0 in v0.4.25; 0.2.1 in v0.4.26; 0.3.0 in v0.4.27; 0.3.1 in v0.4.28 |
+| 8 | `ascent-ai` | AI applications that earn their place: the least autonomy that does the job, declarations held to the code, evals and retrieval held to their targets, tracing, gateway and spend, every severity scaled by a risk tier a person signs (`AI-V` to `AI-C`, ADR-031) | ✅ v0.4.27, 0.1.1 in v0.4.28 |
 | 9 | `ascent-node-stack` | To be scoped when it starts; last, after Phase 5, by the operator's orders of 2026-11-19 and 2026-11-22 | ⏳ Planned |
 
 ### Committed follow-ups
@@ -299,6 +299,14 @@ v0.4.24's governance controls were more than half of CI's macOS control time, an
 **Status:** ✅ Complete (November 23, 2026)
 
 Three gaps found during v0.4.25 ([ADR-030](DECISIONS/ADR-030-exit-2-usage-errors-and-test-only-variables.md)). `ascent-governance` 0.2.1 reads a floor checker's exit 2 as a usage error, `GOV-S2` Medium, only when its first line is the checker's own message. awk and bash also exit 2 when they fail, and that is now a checker that stopped without finishing: `GOV-L1` High, NO-GO. A behavior test runs every checker the adapter table names with an unknown option, and with a bad value for each of its options, so a checker added later is held to the rule. The harness refuses `MUTANT_FAULT` from the environment and outside its own group, as it refuses `MUTANT_FULL`. The weekly full-mode run's red macOS jobs on 2 and 16 November were never started by GitHub, and the workflow now says so, with the command that reruns only those jobs. Measured on 2026-11-22 and 23, full mode needs up to about 100 minutes for a group on macOS, and about 147 for the harness group, whose controls each rerun the whole gate, so control jobs get 150 minutes and the harness group 240; a full-mode run on `main` after each tag reports every job's time. The roadmap's current state is set at release, and the release runbook checks it.
+
+### v0.4.28: The seven minors deferred from v0.4.27
+
+**Status:** ✅ Complete (November 27, 2026)
+
+The v0.4.27 final review deferred seven minor findings; this release fixes all seven, each with a test seen failing first and negative controls ([ADR-033](DECISIONS/ADR-033-github-mcp-read-tools-and-unsigned-tier-records.md) records the two that change ADR-031). `ascent-ai` 0.1.1 and `ascent-security` 0.5.1 use a tier record only when it has every field and a person signed and dated it, and otherwise use tier 3 and say why (the operator's call of 2026-11-27); `AI-M1` no longer reads model names in trailing comments; red-team waivers are read as words, never as file names. `ascent-delivery` 0.3.1's hook sees through the project runners `uv run`, `uv tool run`, `poetry run`, `pdm run`, `pipenv run` and `hatch run`, and allows a GitHub MCP tool whose name ends in a read verb unless it starts with a write verb (the operator's call). `ascent-governance` 0.3.1 names each orphaned path whole in `GOV-A1` and never passes a tier folder `GOV-S1` rejects. `make/mutant-order.tsv` gains rows for the v0.4.27 controls.
+
+---
 
 ### v0.4.27: The AI lifecycle, and an ASCENT code reviewer
 

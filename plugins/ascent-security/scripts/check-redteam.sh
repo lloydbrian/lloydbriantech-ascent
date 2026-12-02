@@ -16,7 +16,8 @@
 # that may succeed (default 0). --tier-record is the application's AI risk-tier
 # record (ascent-governance): severities are for tier 3, one level lighter at
 # tier 2, two at tier 1, never below Low, except prompt injection and data leaks,
-# which are Critical at every tier; with no record, tier 3. --waiver is one
+# which are Critical at every tier; with no record, or one that is incomplete or
+# not signed, tier 3, and the summary line says why. --waiver is one
 # security.waivers entry: its ADR id, its review_by ("-" for none) and the ids it
 # accepts ("-" for none); a hit's id is garak:<probe> or promptfoo:<pluginId>.
 # --today fixes the date for tests.
@@ -36,7 +37,8 @@
 #
 # Output: FAIL lines (FAIL  SEC-Rn  SEVERITY  [app] file[:line]  message), INFO lines
 # for waived hits, a PASS line per rule that passes, N/A lines, then
-# "check-redteam: [app] N finding(s), tier T".
+# "check-redteam: [app] N finding(s), tier T", with the reason in brackets when
+# the record was not used ("tier 3 (tier.md is not signed: decided_by is empty)").
 # Exit: 0 when no finding is at or above --threshold (default High); 1 when one
 # is; 2 bad input, with "check-redteam: <option>: <reason>" first (ADR-030).
 # Portable: GNU/Linux and BSD/macOS, bash 3.2+, POSIX awk, run with LC_ALL=C.
@@ -76,7 +78,7 @@ realdate() { printf '%s\n' "$1" | awk '{ if ($0 !~ /^[0-9][0-9][0-9][0-9]-[0-9][
 realdate "$TODAY" || bad "--today: $TODAY is not a real date (YYYY-MM-DD)"
 while IFS= read -r w; do
   [ -n "$w" ] || continue
-  set -- $w
+  set -f; set -- $w; set +f   # words, never file names
   [ $# -eq 3 ] || bad "--waiver: expected 'ADR-ID REVIEW_BY ID,...', got '$w'"
   [ "$2" = - ] || realdate "$2" || bad "--waiver: $1's review date $2 is not a real date (YYYY-MM-DD)"
 done <<EOF_W

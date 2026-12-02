@@ -353,7 +353,7 @@ adapt() {  # CHECK [ITEM]: fills ARGS, INPUTS, EACH_DIR, UNSET, NITEMS and ADAPT
       I) NITEMS="$a" ;;
       E) ADAPT_ERR=1; item check GOV-S2 fail Medium "$1" "$a" ;;
     esac
-  done < <(awk -F '\t' -v check="$1" -v item="${2:-}" -v envname="$ENVNAME" -v toprung="$TOPRUNG" -v today="$TODAY" -v nogit="$NOGIT" -f "$LIB/adapt.awk" "$T/c.tsv" "$LIB/adapters.tsv")
+  done < <(awk -F '\t' -v check="$1" -v item="${2:-}" -v envname="$ENVNAME" -v toprung="$TOPRUNG" -v today="$TODAY" -v nogit="$NOGIT" -v skipopt="${ADAPT_SKIP:-}" -f "$LIB/adapt.awk" "$T/c.tsv" "$LIB/adapters.tsv")
   return $found
 }
 LAUNCH_DIR=$(cget governance.launch_dir); LAUNCH_DIR="${LAUNCH_DIR:-docs/governance/launches/}"; LAUNCH_DIR="${LAUNCH_DIR%/}"; LAUNCH_DIR="${LAUNCH_DIR#./}"
@@ -558,6 +558,9 @@ run_items() {  # CHECK CHECKER SCRIPT: the checker once for each AI application,
   done
 }
 : > "$T/seen"
+# a tier-record folder GOV-S1 rejects (outside the repository) reaches no checker; the
+# checkers then run at tier 3, the strictest
+ADAPT_SKIP=""; case "$(cget governance.ai_tier_dir)" in /*|..|../*|*/..|*/../*) ADAPT_SKIP=--tier-record ;; esac
 while IFS="$TAB" read -r kind name rung rest; do
   [ "$kind" = check ] || continue
   grep -qxF -- "$name" "$T/seen" && continue
@@ -579,7 +582,7 @@ fi
 awk -F '\t' '$1 == "orphan" { print $2 }' "$T/detect" | LC_ALL=C sort -u > "$T/orphans"
 if [ -s "$T/orphans" ] && { [ "$ENVNAME" != "${LADDER%% *}" ] || [ "$NRUNGS" -eq 1 ]; }; then
   no=$(wc -l < "$T/orphans" | tr -d ' ')
-  item launch GOV-A1 fail High "$(head -1 "$T/orphans")" "AI code outside every application ai.applications declares: $(head -3 "$T/orphans" | tr '\n' ' ' | sed 's/ $//; s/ /, /g')$([ "$no" -le 3 ] || echo " (and $((no - 3)) more)"); it would ship with no tier record and no AI checks. Put it under an application's root, or declare it as an application with its own tier record"
+  item launch GOV-A1 fail High "$(head -1 "$T/orphans")" "AI code outside every application ai.applications declares: $(head -3 "$T/orphans" | awk 'NR > 1 { printf ", " } { printf "%s", $0 }')$([ "$no" -le 3 ] || echo " (and $((no - 3)) more)"); it would ship with no tier record and no AI checks. Put it under an application's root, or declare it as an application with its own tier record"
 fi
 
 # --- sign-off -----------------------------------------------------------------

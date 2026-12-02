@@ -11,7 +11,7 @@ description: >-
   then rates the results and the reports (SEC-L9, SEC-L10) and the red-team
   results (SEC-R1–R3).
   Never sends a request to anything but the test fixture on 127.0.0.1.
-version: 0.5.0
+version: 0.5.1
 allowed-tools: Read, Grep, Glob, Bash(git ls-files:*), Bash(git log:*)
 ---
 
@@ -72,7 +72,7 @@ Every live and threat-model finding carries one of these severities. The `securi
 | A finding covered by a waiver ADR | Info |
 <!-- live-severity:end -->
 
-SEC-R severities other than Critical are for an application at AI risk tier 3; at tier 2 they are one level lighter, at tier 1 two, never below Low (the tier record is `ascent-governance`'s).
+SEC-R severities other than Critical are for an application at AI risk tier 3; at tier 2 they are one level lighter, at tier 1 two, never below Low (the tier record is `ascent-governance`'s; one that is incomplete or not signed counts as tier 3, as no record does).
 
 **Rating:** **strong**: no Critical, High or Medium. **moderate**: no Critical or High, one or more Medium. **weak**: one or more Critical or High.
 

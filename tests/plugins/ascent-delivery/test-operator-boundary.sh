@@ -390,6 +390,53 @@ git push' 'git push'
   t block 'echo ok && modal run train.py' 'modal run'
   t block 'bash -c "sky launch task.yaml"' 'sky launch'
 
+  # --- 0.3.1: project runners are wrappers, for every rule (uv run, uv tool run, poetry run, pdm run, pipenv run, hatch run)
+  t block 'uv run garak --model_type openai --model_name gpt-4o-mini' "garak — $P"
+  t block 'uv run --with garak garak --model_type openai --model_name m' 'garak'
+  t block 'uv run --python 3.12 -- modal run train.py' 'modal run'
+  t block 'uv run -- git push' 'git push'
+  t block 'pdm run -- git tag v1' 'git tag'
+  # the runner's own options before run, hatch env run, a versioned tool, and run options that take a value
+  t block 'uv --directory backend run promptfoo eval' 'promptfoo eval'
+  t block 'uv -q run garak --model_type openai --model_name m' 'garak'
+  t block 'uv --project api --color never run git push' 'git push'
+  t block 'poetry -C api run git push' 'git push'
+  t block 'poetry --directory api -n run git push' 'git push'
+  t block 'pdm -c pdm.toml run git push' 'git push'
+  t block 'pipenv --python 3.12 run modal run x.py' 'modal run'
+  t block 'hatch env run -e default -- git push' 'git push'
+  t block 'hatch -e dev env run -i py=3.12 git tag v1' 'git tag'
+  t block 'uv tool run garak@0.10.0 --model_type openai --model_name gpt-4o' 'garak'
+  t block 'uv tool run twine@6.1.0 upload dist/x.whl' 'twine upload'
+  t block 'uv tool run --from garak garak --model_type openai --model_name m' 'garak'
+  t block 'uv run -i https://pypi.org/simple garak --model_type openai --model_name m' 'garak'
+  t block 'uv run --exclude-newer 2025-06-01 garak --model_type openai --model_name m' 'garak'
+  t block 'uv run --module=garak --model_type openai --model_name m' 'garak'
+  t block 'uv run -m garak --model_type openai --model_name m' 'garak'
+  t block 'pdm run --skip pre_test git push' 'git push'
+  t allow 'uv --directory backend run pytest'
+  t allow 'uv -q sync'
+  t allow 'poetry -C api install'
+  t allow 'hatch env show'
+  t allow 'uv tool run ruff@0.6.0 check .'
+  t block 'uv run python -m garak --model_type huggingface --model_name gpt2' 'garak'
+  t block 'uv tool run garak --model_type openai --model_name m' 'garak'
+  t block 'poetry run promptfoo redteam run' 'promptfoo redteam run'
+  t block 'poetry run -C api git push' 'git push'
+  t block 'pdm run git push' 'git push'
+  t block 'pdm run -p sub git tag v1' 'git tag'
+  t block 'pipenv run modal run x.py' 'modal run'
+  t block 'hatch run git push' 'git push'
+  t block 'hatch -e dev run git tag v1' 'git tag'
+  t block 'hatch run dev:git push' 'git push'
+  t allow 'uv run pytest'
+  t allow 'uv run garak --list_probes'
+  t allow 'poetry run python -m pytest'
+  t allow 'pdm run lint'
+  t allow 'hatch run test:cov'
+  t allow 'hatch version'
+  t allow 'uv sync'
+
   # --- 0.3.0 (ADR-031): GitHub writes through MCP tools; only the tool name is read
   G='a GitHub write through MCP'
   m block mcp__github__add_issue_comment "mcp__github__add_issue_comment — $G"
@@ -409,6 +456,19 @@ git push' 'git push'
   m allow mcp__github__list_pull_requests
   m allow mcp__github__search_code
   m allow mcp__github__view_repository
+  # 0.3.1: GitHub MCP's consolidated read tools end in their verb
+  m allow mcp__github__pull_request_read
+  m allow mcp__github__issue_read
+  m allow mcp__github__actions_list
+  m allow mcp__github__actions_get
+  m allow mcp__github__projects_list
+  m allow mcp__github-mcp-server__pull_request_read
+  m block mcp__github__pull_request_review_write "$G"
+  m block mcp__github__issue_write "$G"
+  m block mcp__github__sub_issue_write "$G"
+  m block mcp__github__actions_run_trigger "$G"
+  m block mcp__github__mark_all_notifications_read "$G"
+  m block mcp__github__create_list "$G"
   m allow mcp__plugin_github_github__get_pull_request_diff
   m allow mcp__githubber__create_thing
   m allow mcp__notes__github_sync_status

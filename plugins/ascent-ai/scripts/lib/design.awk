@@ -48,13 +48,29 @@ function call_done(   ) {
   incall = 0; calltext = ""
 }
 
-function scan(path,   line, ln, s, k, c, lastloop, pendfn, pendef, lastname, lastnameln, m, nm, t) {
+# uncomment(s, cre): s without a trailing comment: the first match of cre, the file's own
+# comment marker at the line start or after a space or tab ("(^|[ \t])#" in Python,
+# "(^|[ \t])//" in TS and JS), outside every string literal. So // in Python (floor
+# division), #name in TS and JS (a private name) and https:// in a string are not one.
+function uncomment(s, cre,   out, cs, rs, rl) {
+  out = ""
+  while (s != "") {
+    cs = match(s, cre)
+    rs = match(s, /"[^"]*"|'[^']*'|`[^`]*`/); rl = RLENGTH
+    if (cs && (!rs || cs < rs)) return out substr(s, 1, cs - 1)
+    if (!rs) return out s
+    out = out substr(s, 1, rs + rl - 1); s = substr(s, rs + rl)
+  }
+  return out
+}
+function scan(path,   line, ln, s, k, c, lastloop, pendfn, pendef, lastname, lastnameln, m, nm, t, cre) {
   ln = 0; lastloop = 0; pendfn = 0; pendef = 0; lastname = ""; lastnameln = -9; incall = 0; calltext = ""; LIMLN = 0
+  cre = (path ~ /\.py$/) ? "(^|[ \t])#" : "(^|[ \t])//"   # the file's own comment marker (AI-M1)
   while ((getline line < path) > 0) {
     ln++; line = strip_cr(line)
     if (line ~ /^[ \t]*(#|\/\/|\/\*|\*)/) continue
-    # model names written as string literals (AI-M1)
-    s = line
+    # model names written as string literals (AI-M1), in code, not in a trailing comment
+    s = uncomment(line, cre)
     while (match(s, /"[^"]*"|'[^']*'|`[^`]*`/)) {
       m = substr(s, RSTART + 1, RLENGTH - 2); s = substr(s, RSTART + RLENGTH)
       if (m ~ /^(gpt-|chatgpt-|o[1-9]-|o[1-9]$|claude-|gemini-|anthropic\.|meta\.llama|mistral-|mistral\.|command-r|llama-?[0-9]|amazon\.nova|amazon\.titan)/) { NM++; MAT[NM] = path ":" ln; MNAME[NM] = m; MPATH[NM] = path }
@@ -266,6 +282,6 @@ END {
     else if (id in NA) printf "N/A   %s  [%s] %s\n", id, app, NA[id]
     else if (id in PM) printf "PASS  %s  [%s] %s\n", id, app, PM[id]
   }
-  printf "check-ai-design: [%s] %d finding(s), tier %d\n", app, NFIND, TIER
+  printf "check-ai-design: [%s] %d finding(s), tier %d%s\n", app, NFIND, TIER, (TIERWHY != "" ? " (" TIERWHY ")" : "")
   exit OVER
 }

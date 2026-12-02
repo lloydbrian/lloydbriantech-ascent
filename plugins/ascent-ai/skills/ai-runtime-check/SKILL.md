@@ -10,7 +10,7 @@ description: >-
   clients that go through the declared gateway, a gateway policy with allowed
   models, a budget, an alert and rate limits, and a cost-per-task alert
   (AI-O1–O2, AI-C1–C3). Read-only; never runs a model or a network call.
-version: 0.1.0
+version: 0.1.1
 allowed-tools: Read, Grep, Glob
 ---
 

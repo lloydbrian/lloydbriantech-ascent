@@ -100,6 +100,10 @@ matrix() {
   ev e3-tier1; expect_only e3-tier1 AI-E3 Critical
   mk e3-tier2 py-agent; edit e3-tier2 "$R" "$(subst '"successes": 4' '"successes": 3')"; edit e3-tier2 "$R" "$(subst '"failures": 0' '"failures": 1')"
   edit e3-tier2 "$PT" "$(subst '| tier | 3 |' '| tier | 2 |')"; ev e3-tier2; expect_only e3-tier2 AI-E3 Medium; expect_rc e3-tier2 0
+  # an unsigned tier record lowers nothing: tier 3, with the reason
+  mk e3-unsigned py-agent; edit e3-unsigned "$R" "$(subst '"successes": 4' '"successes": 3')"; edit e3-unsigned "$R" "$(subst '"failures": 0' '"failures": 1')"
+  edit e3-unsigned "$PT" "$(subst '| tier | 3 |' '| tier | 2 |')"; edit e3-unsigned "$PT" "$(subst '| decided_by | ana-lopez |' '| decided_by | ___ |')"
+  ev e3-unsigned; expect_only e3-unsigned AI-E3 High; has e3-unsigned "tier 3 ($PT is not signed: decided_by is empty)"
   mk e3-noattack py-agent; edit e3-noattack "$R" "$(row 2 '"slice": "attack"' '"slice": "edge"')"; ev e3-noattack; expect_only e3-noattack AI-E3 Critical
   has e3-noattack 'no row of the attack slice'
   mk e3-target py-agent; edit e3-target "$R" "$(subst '"successes": 4' '"successes": 3')"; edit e3-target "$R" "$(subst '"failures": 0' '"failures": 1')"

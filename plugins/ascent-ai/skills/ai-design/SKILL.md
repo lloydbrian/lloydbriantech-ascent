@@ -10,7 +10,7 @@ description: >-
   plan and the off switch, from the work and its baseline or from the code that
   exists. Drafts the AI design record, the ai: contract section and an ADR, and
   writes them only after the operator approves.
-version: 0.1.0
+version: 0.1.1
 allowed-tools: Read, Grep, Glob
 ---
 

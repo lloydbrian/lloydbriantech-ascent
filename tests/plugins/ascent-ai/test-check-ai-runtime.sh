@@ -99,6 +99,9 @@ matrix() {
   pyedit c1-other "$D" '| gateway | litellm |' '| gateway | kong |'; py c1-other; expect_only c1-other AI-C1 Medium; has c1-other "the gateway is 'kong'"
   mk c1-tier1 py-agent; edit c1-tier1 "$D" "$(subst '| gateway | litellm |' '| gateway | none |')"; edit c1-tier1 docs/governance/ai-tier/support-assistant.md "$(subst '| tier | 3 |' '| tier | 1 |')"
   py c1-tier1; expect_pass c1-tier1
+  mk c1-unsigned py-agent; edit c1-unsigned "$D" "$(subst '| gateway | litellm |' '| gateway | none |')"; edit c1-unsigned docs/governance/ai-tier/support-assistant.md "$(subst '| tier | 3 |' '| tier | 1 |')"
+  edit c1-unsigned docs/governance/ai-tier/support-assistant.md "$(subst '| decided_on | 2026-11-20 |' '| decided_on | 2026-02-30 |')"
+  py c1-unsigned; has c1-unsigned 'FAIL  AI-C1'; has c1-unsigned 'tier 3 (docs/governance/ai-tier/support-assistant.md is not signed: decided_on is not a real date)'
   mk c1-nested py-agent; put c1-nested agent/sub/x.py 'c = OpenAI()'; py c1-nested --app-root other=agent/sub; expect_pass c1-nested
 
   # AI-C2: the gateway policy

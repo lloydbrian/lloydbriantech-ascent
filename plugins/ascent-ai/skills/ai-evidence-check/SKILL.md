@@ -9,7 +9,7 @@ description: >-
   version, the eval results' age, pass rate, attack slice and version, the
   retrieval results and sources, and the review date and notes (AI-G1, AI-E1–E5,
   AI-R1–R2, AI-L1–L2). Read-only; never runs a model, an eval or a network call.
-version: 0.1.0
+version: 0.1.1
 allowed-tools: Read, Grep, Glob, Bash(git log:*)
 ---
 
