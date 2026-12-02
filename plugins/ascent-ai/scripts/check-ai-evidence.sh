@@ -24,7 +24,8 @@
 # again; --review-notes the table of past reviews. --tier-record is the AI risk-tier
 # record (ascent-governance), which scales every severity: the severities below
 # are for tier 3, one level lighter at tier 2, two at tier 1, never below Low,
-# except the rules marked fixed; with no record, tier 3.
+# except the rules marked fixed; with no record, or one that is incomplete or not
+# signed, tier 3, and the summary line says why.
 #
 # Checks (references/ai-rules.md):
 #   AI-G1  High     the golden set has the four slices (typical, edge, attack,

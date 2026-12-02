@@ -236,7 +236,7 @@ security-test skill's Severity section, copied here exactly:
 | A finding covered by a waiver ADR | Info |
 <!-- live-severity:end -->
 
-SEC-R severities other than Critical are for an application at AI risk tier 3; at tier 2 they are one level lighter, at tier 1 two, never below Low (the tier record is `ascent-governance`'s).
+SEC-R severities other than Critical are for an application at AI risk tier 3; at tier 2 they are one level lighter, at tier 1 two, never below Low (the tier record is `ascent-governance`'s; one that is incomplete or not signed counts as tier 3, as no record does).
 
 They count toward the same posture and verdict.
 

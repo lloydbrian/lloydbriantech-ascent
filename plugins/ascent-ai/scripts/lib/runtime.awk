@@ -136,6 +136,6 @@ END {
     else if (id in NA) printf "N/A   %s  [%s] %s\n", id, app, NA[id]
     else if (id in PM) printf "PASS  %s  [%s] %s\n", id, app, PM[id]
   }
-  printf "check-ai-runtime: [%s] %d finding(s), tier %d\n", app, NFIND, TIER
+  printf "check-ai-runtime: [%s] %d finding(s), tier %d%s\n", app, NFIND, TIER, (TIERWHY != "" ? " (" TIERWHY ")" : "")
   exit OVER
 }

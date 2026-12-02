@@ -5,7 +5,7 @@ AI applications that earn their place, for any repository whose own code calls a
 - the evidence: a golden set with typical, edge, attack and regression slices, eval and retrieval results that are fresh and meet their targets, the attack slice held to its own target
 - the running safeguards: tracing, a capture policy, a gateway with a budget and rate limits, a cost-per-task alert
 
-Every severity follows the application's AI risk tier (`ascent-governance`'s record): a small internal tool is held to a lighter standard than an agent that issues refunds, and a few rules never change. A repository can hold several AI applications; each has its own record, results and findings.
+Every severity follows the application's AI risk tier (`ascent-governance`'s record, used only when a person signed and dated it; otherwise tier 3, the base): a small internal tool is held to a lighter standard than an agent that issues refunds, and a few rules never change. A repository can hold several AI applications; each has its own record, results and findings.
 
 It checks evidence only. It never runs a model, an eval, a red team or a network call: those run from a runbook the operator runs, which writes the result files the checks read ([ADR-031](../../docs/framework/DECISIONS/ADR-031-ascent-ai-and-the-ai-lifecycle.md)).
 

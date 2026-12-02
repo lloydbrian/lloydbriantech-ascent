@@ -76,6 +76,7 @@ $1 != check { next }
 DONE_ { next }
 {
   opt = $2; kind = $3; key = at($4); last = ($5 == "-" ? "" : $5)
+  if (skipopt != "" && opt == skipopt) next   # an option check-audit withholds (a rejected path)
   if (kind == "item") {   # the first row of a check that runs once per item of a list
     ITEMKEY = key
     if (item == "") { print "I\t" items(key); DONE_ = 1 }

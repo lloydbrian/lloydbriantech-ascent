@@ -17,22 +17,36 @@ function scale(base, tier, fixed,   r) {
   r -= (3 - tier)
   return sev_name(r)
 }
-function tier_of(f,   line, on, n, P, k, v, t) {
-  t = 3
-  if (f == "") return t
-  on = 0
-  while ((getline line < f) > 0) {
-    line = strip_cr(line)
+function tier_of(file,   line, on, n, P, k, v, t, HAS, F, nf, i, rc, read) {
+  t = 3; TIERWHY = ""
+  if (file == "") return t
+  on = 0; read = 0
+  while ((rc = (getline line < file)) > 0) {
+    read = 1; line = strip_cr(line)
     if (index(line, "<!-- ai-tier:start -->")) { on = 1; continue }
     if (index(line, "<!-- ai-tier:end -->")) { on = 0; continue }
     if (!on || line !~ /^[ \t]*\|/) continue
     n = split(line, P, "|")
     if (n < 3) continue
-    k = P[2]; gsub(/[ \t`]/, "", k); v = P[3]; gsub(/[ \t`]/, "", v)
-    if (tolower(k) == "tier" && (v == "1" || v == "2" || v == "3")) t = v + 0
+    k = P[2]; gsub(/[ \t`]/, "", k); k = tolower(k); v = P[3]; gsub(/[ \t`]/, "", v)
+    HAS[k] = v   # the last row of a field counts, as ascent-governance reads the record
   }
-  close(f)
+  close(file)
+  if (rc < 0 && !read) { TIERWHY = file " cannot be read"; return 3 }
+  nf = split("application tier audience actions decisions_about_people personal_data decided_by decided_on review_by", F, " ")
+  for (i = 1; i <= nf; i++) if (!(F[i] in HAS)) { TIERWHY = file " has no " F[i] " row"; return 3 }
+  v = HAS["decided_by"]
+  if (v == "" || v ~ /^_+$/ || index(v, "#guess")) { TIERWHY = file " is not signed: decided_by is empty"; return 3 }
+  if (!tier_date(HAS["decided_on"])) { TIERWHY = file " is not signed: decided_on is not a real date"; return 3 }
+  v = HAS["tier"]
+  if (v == "1" || v == "2" || v == "3") t = v + 0
   return t
+}
+function tier_date(s,   y, m, d, n) {   # s is a real YYYY-MM-DD date
+  if (s !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/) return 0
+  y = substr(s, 1, 4) + 0; m = substr(s, 6, 2) + 0; d = substr(s, 9, 2) + 0
+  n = (m == 2) ? ((y % 4 == 0 && y % 100 != 0) || y % 400 == 0 ? 29 : 28) : ((m == 4 || m == 6 || m == 9 || m == 11) ? 30 : 31)
+  return m >= 1 && m <= 12 && d >= 1 && d <= n
 }
 function days(s,   y, m, d) {   # days since 1970-01-01 of a YYYY-MM-DD date
   y = substr(s, 1, 4) + 0; m = substr(s, 6, 2) + 0; d = substr(s, 9, 2) + 0
@@ -150,6 +164,6 @@ BEGIN {
     if (!NF_[id] && (id in NA)) printf "N/A   %s  [%s] %s\n", id, app, NA[id]
     else if (!NF_[id] && (id in PM)) printf "PASS  %s  [%s] %s\n", id, app, PM[id]
   }
-  printf "check-redteam: [%s] %d finding(s), tier %d\n", app, NFIND, TIER
+  printf "check-redteam: [%s] %d finding(s), tier %d%s\n", app, NFIND, TIER, (TIERWHY != "" ? " (" TIERWHY ")" : "")
   exit OVER
 }

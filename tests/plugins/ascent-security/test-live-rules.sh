@@ -18,6 +18,8 @@
 #   R8  the agent rates live findings only from committed results, with the live
 #       table, and cites existing steps
 #   R9  the four scripts parse and print usage under the system /bin/bash
+#   R10 the agent and security-test read an incomplete or unsigned tier record as
+#       tier 3, as check-redteam.sh does
 #
 # Prints "test-live-rules: N/N PASS" last (make/test-plugins.sh T11 requires it).
 # Portable: bash 3.2+, GNU/Linux and BSD/macOS.
@@ -137,6 +139,11 @@ grep -q '^### Step 4 ' "$TM" && ok || bad "R8 threat-model has no Step 4, which 
 for s in "$RUN" "$CLR" "$CTM" "$CRT"; do
   /bin/bash -n "$s" 2>/dev/null && ok || bad "R9 ${s##*/} does not parse under /bin/bash"
   /bin/bash "$s" --help 2>/dev/null | grep -q "^Usage: ${s##*/}" && ok || bad "R9 ${s##*/} --help prints no usage under /bin/bash"
+done
+
+# R10 — an incomplete or unsigned tier record is tier 3 for SEC-R, in the agent and the skill
+for f in "$AGENT" "$ST"; do
+  grep -q 'one that is incomplete or not signed counts as tier 3' "$f" && ok || bad "R10 ${f#"$ROOT"/} does not say an incomplete or unsigned tier record counts as tier 3"
 done
 
 printf "test-live-rules: %s/%s PASS\n" "$PASS" "$((PASS + FAIL))"

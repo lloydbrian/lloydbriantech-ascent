@@ -28,7 +28,7 @@ The delivery loop runs one reviewer per lens. Leave these to theirs, and mark an
 
 ## Severity (identical to ai-review; checked by make test-plugins)
 
-The base severity of every rule, for tier 3. Read the tier from the tier record (`docs/governance/ai-tier/<application>.md` unless `governance.ai_tier_dir` says otherwise): one level lighter at tier 2, two at tier 1, never below Low; rules marked fixed never move. With no record, rate at tier 3 and say so.
+The base severity of every rule, for tier 3. Read the tier from the tier record (`docs/governance/ai-tier/<application>.md` unless `governance.ai_tier_dir` says otherwise): one level lighter at tier 2, two at tier 1, never below Low; rules marked fixed never move. Use the record only when it has every field of the template, a `decided_by` that is not empty, `_` or `# guess`, and a `decided_on` that is a real date. With no record, or one that is incomplete or not signed, rate at tier 3 and say why, as the scripts do.
 
 <!-- ai-severity:start -->
 | Rule | Base severity (tier 3) | Passes when |
@@ -42,7 +42,7 @@ The base severity of every rule, for tier 3. Read the tier from the tier record 
 | AI-A2 | High | every declared tool is defined in code, and every tool defined in code is declared |
 | AI-A3 | Critical, fixed | every irreversible tool needs a person's approval and names a `limit enforced in` file that exists and names the tool |
 | AI-A4 | High | a `workflow` or `agent` declares its most steps, tokens and seconds, and every model call sets an output token limit |
-| AI-A5 | High, fixed | no declared tool is irreversible while the tier record says tier 1 or 2 |
+| AI-A5 | High, fixed | no declared tool is irreversible while a signed tier record says tier 1 or 2 |
 | AI-P1 | Medium | every prompt file under the prompts folder has a golden test case that names it (`metadata.prompt`); a prompt written inline in code is found by reading (`ai-design-check`) |
 | AI-K1 | High | the off switch is declared, and its flag is read in the file named |
 | AI-F1 | High | with a fine-tune runbook, it has a spend cap, a personal-data check of the dataset, and an eval against the golden set after training |

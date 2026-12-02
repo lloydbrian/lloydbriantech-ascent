@@ -618,7 +618,7 @@ plugin_case P288-scan-eosl-ignored T11 "$NVA" 's/if (jseg(p, 3) == "EOSL" \&\& v
 plugin_case P289-dep-table-drift T5 plugins/ascent-security/agents/security-auditor.md 's/^| A licence the contract denies (SEC-D6) | High |$/| A licence the contract denies (SEC-D6) | Medium |/'
 plugin_case P290-agent-cites-missing-dep-step T9 plugins/ascent-security/agents/security-auditor.md 's/(SEC-D7–D9, dependency-check Step 3)/(SEC-D7–D9, dependency-check Step 7)/'
 plugin_case P291-dep-skill-wide-tools T4b "$DCK" 's/^allowed-tools: Read, Grep, Glob, Bash(git ls-files:\*), Bash(git log:\*)$/allowed-tools: Read, Grep, Glob, Bash/'
-plugin_case P292-dep-skill-version-drift T3 "$DCK" 's/^version: 0\.5\.0$/version: 0.4.9/'
+plugin_case P292-dep-skill-version-drift T3 "$DCK" 's/^version: 0\.5\.1$/version: 0.4.9/'
 plugin_case P293-dep-skill-changed-no-bump T10 "$DCK" '$a\
 A line added without bumping the plugin version.'
 plugin_case P294-scan-test-emptied T11 tests/plugins/ascent-security/test-run-vuln-scan.sh '1,$d'
@@ -790,7 +790,7 @@ plugin_case P991-tm-outside-paths-found T11 "$CTS" 's/case "\$p" in \/\*|\*\.\.\
 plugin_case P992-live-table-drift T5 "$AGENT" 's/^| An open threat (SEC-T3) | Medium |$/| An open threat (SEC-T3) | Low |/'
 plugin_case P993-agent-cites-missing-live-step T9 "$AGENT" 's/(security-test Step 4)/(security-test Step 8)/'
 plugin_case P994-live-skill-wide-tools T4b "$STK" 's/^allowed-tools: Read, Grep, Glob, Bash(git ls-files:\*), Bash(git log:\*)$/allowed-tools: Read, Grep, Glob, Bash/'
-plugin_case P995-threat-skill-version-drift T3 "$TMK" 's/^version: 0\.5\.0$/version: 0.4.9/'
+plugin_case P995-threat-skill-version-drift T3 "$TMK" 's/^version: 0\.5\.1$/version: 0.4.9/'
 plugin_case P996-threat-skill-unregistered T13.3 docs/framework/OWNERSHIP.md '/^| `ascent-security` | skill | `threat-model` |$/d'
 plugin_case P997-live-family-unregistered T13.10 docs/framework/OWNERSHIP.md '/^| `SEC-L` | /d'
 plugin_case P998-live-skill-runs-scanners T11 "$STK" 's/Claude never runs `run-live-checks.sh`, ZAP, nuclei or dalfox against a target/Claude runs the checks/'
@@ -855,7 +855,13 @@ plugin_case P2031-rt-pii-family-not-critical T11 "$RTA" 's/ || cat ~ \/^pii:\/) 
 plugin_case P2032-rt-pf-injection-not-critical T11 "$RTA" 's/if (cat == "indirect-prompt-injection" || /if (/'
 plugin_case P2033-rt-not-scaled T11 "$RTA" 's/  if (fixed || tier >= 3) return base$/  return base/'
 plugin_case P2034-rt-tier-ignored T11 "$RTA" 's/  TIER = tier_of(tierfile)$/  TIER = 3/'
-plugin_case P2035-rt-tier-crlf T11 "$RTA" 's/    line = strip_cr(line)$/    line = line/'
+plugin_case P2035-rt-tier-crlf T11 "$RTA" 's/^    read = 1; line = strip_cr(line)$/    read = 1; line = line/'
+plugin_case P2175-rt-tier-unsigned-trusted T11 "$RTA" 's@if (v == "" || v ~ /^_+$/ || index(v, "#guess")) {@if (0) {@'
+plugin_case P2176-rt-tier-reason-hidden T11 "$RTA" 's@TIER, (TIERWHY != "" ? " (" TIERWHY ")" : "")@TIER, ""@'
+plugin_case P2193-rt-waiver-globbed T11 "$CRT" 's/^  set -f; set -- \$w; set +f /  set -- $w /'
+plugin_case P2204-rt-tier-first-row-wins T11 "$RTA" 's@^    HAS\[k\] = v   #@    if (!(k in HAS)) HAS[k] = v   #@'
+plugin_case P2208-sec-agent-unsigned-tier-unsaid T11 plugins/ascent-security/agents/security-auditor.md 's/; one that is incomplete or not signed counts as tier 3, as no record does)/)/'
+plugin_case P2209-sec-test-unsigned-tier-unsaid T11 "$STK" 's/; one that is incomplete or not signed counts as tier 3, as no record does)/)/'
 plugin_case P2036-rt-exit-zero T11 "$RTA" 's/^  exit OVER$/  exit 0/'
 plugin_case P2037-rt-threshold-ignored T11 "$RTA" 's/NFIND++; if (sev_rank(sev) >= sev_rank(threshold)) OVER = 1/NFIND++; if (sev_rank(sev) >= 3) OVER = 1/'
 plugin_case P2142-rt-errored-row-is-an-attack T11 "$RTA" 's/if (J\[p ".failureReason"\] == "2") {/if (0) {/'
@@ -2482,6 +2488,11 @@ plugin_case P2053-gov-ai-design-threshold-dropped T11 "$GAA" '/^ascent-ai\/check
 plugin_case P2054-gov-ai-evidence-threshold-dropped T11 "$GAA" '/^ascent-ai\/check-ai-evidence.--threshold/d'
 plugin_case P2055-gov-ai-runtime-threshold-dropped T11 "$GAA" '/^ascent-ai\/check-ai-runtime.--threshold/d'
 plugin_case P2056-gov-fmt-clobbers-item T11 "$GAD" 's/e = key "\[" m "\]"; seen = 0/item = key "[" m "]"; e = item; seen = 0/'
+plugin_case P2188-gov-a1-orphans-joined-with-spaces T11 "$GAU" 's/NR > 1 { printf ", " } { printf "%s", \$0 }/NR > 1 { printf " " } { printf "%s", $0 }/'
+plugin_case P2189-gov-a1-orphan-path-split T11 "$GAU" 's/NR > 1 { printf ", " } { printf "%s", \$0 }/NR > 1 { printf ", " } { gsub(\/ \/, ", "); printf "%s", $0 }/'
+plugin_case P2190-gov-rejected-tier-dir-passed T11 "$GAU" 's/ADAPT_SKIP=--tier-record ;; esac/ADAPT_SKIP= ;; esac/'
+plugin_case P2191-gov-skipopt-ignored T11 "$GAD" '/if (skipopt != "" \&\& opt == skipopt) next/d'
+plugin_case P2192-gov-skipopt-not-passed T11 "$GAU" 's/ -v skipopt="\${ADAPT_SKIP:-}"//'
 
 mutant_group ascent-ai-detect
 # ascent-ai: AI detection and the shared severity scaling (ADR-031)
@@ -2515,8 +2526,16 @@ plugin_case P1772-ai-detect-bad-app-accepted T11 "$AID" 's/case "\$a" in \*=?\*)
 plugin_case P1773-ai-common-tier-two-not-lighter T11 "$AICA" 's/  r -= (3 - tier)$/  r -= (3 - tier) * (tier == 1)/'
 plugin_case P1774-ai-common-below-low T11 "$AICA" 's/(r == 2 ? "Medium" : "Low")/(r == 2 ? "Medium" : (r == 1 ? "Low" : "None"))/'
 plugin_case P1775-ai-common-fixed-scales T11 "$AICA" 's/  if (fixed || tier >= 3) return base$/  if (tier >= 3) return base/'
-plugin_case P1776-ai-common-no-record-is-tier-one T11 "$AICA" 's/^  t = 3$/  t = 1/'
-plugin_case P1777-ai-common-crlf-tier T11 "$AICA" 's/^    line = strip_cr(line)$/    line = line/'
+plugin_case P1776-ai-common-no-record-is-tier-one T11 "$AICA" 's/^  t = 3; TIERWHY = ""$/  t = 1; TIERWHY = ""/'
+plugin_case P1777-ai-common-crlf-tier T11 "$AICA" 's/^    read = 1; line = strip_cr(line)$/    read = 1; line = line/'
+plugin_case P2165-ai-tier-unsigned-trusted T11 "$AICA" 's@if (v == "" || v ~ /^_+$/ || index(v, "#guess")) {@if (0) {@'
+plugin_case P2166-ai-tier-guess-trusted T11 "$AICA" 's@ || index(v, "#guess"))@)@'
+plugin_case P2167-ai-tier-placeholder-trusted T11 "$AICA" 's@ || v ~ /^_+$/@@'
+plugin_case P2168-ai-tier-undated-trusted T11 "$AICA" 's@if (!tier_date(HAS\["decided_on"\]))@if (0)@'
+plugin_case P2169-ai-tier-partial-trusted T11 "$AICA" 's@if (!(F\[i\] in HAS)) {@if (0) {@'
+plugin_case P2170-ai-tier-unreadable-unsaid T11 "$AICA" '/ cannot be read"; return 3 }$/d'
+plugin_case P2171-ai-tier-any-day-real T11 "$AICA" 's@^  return m >= 1 \&\& m <= 12 \&\& d >= 1 \&\& d <= n$@  return 1@'
+plugin_case P2203-ai-tier-first-row-wins T11 "$AICA" 's@^    HAS\[k\] = v   #@    if (!(k in HAS)) HAS[k] = v   #@'
 plugin_case P1778-ai-detect-subpath-missed T11 "$AIDA" 's/^  n = split(p, S, "\/"); if (substr(p, 1, 1) == "@" .*$/  n = 0/'
 plugin_case P2058-ai-detect-bedrock-name-alone T11 "$AIDA" 's/ \&\& (boto || index(line, "client("))) out("ai", "sdk:bedrock-runtime")/) out("ai", "sdk:bedrock-runtime")/'
 plugin_case P2059-ai-detect-boto-import-unseen T11 "$AIDA" 's/) boto = 1$/) boto = 0/'
@@ -2618,6 +2637,12 @@ plugin_case P1847-ai-design-tier-record-unread T11 "$AIDW" 's/TIER = tier_of(tie
 plugin_case P1848-ai-design-bad-app-root-accepted T11 "$AIDS" 's/case "\$a" in \*=?\*) ;; \*) bad "--app-root/case "$a" in *) ;; =) bad "--app-root/'
 plugin_case P1849-ai-design-bad-today-accepted T11 "$AIDS" 's/|| bad "--today:/|| true "--today:/'
 plugin_case P1850-ai-design-root-outside-accepted T11 "$AIDS" 's/inside "\$ROOT" || bad/true || bad/'
+plugin_case P2162-ai-m1-trailing-comment-counts T11 "$AIDW" 's/^    s = uncomment(line, cre)$/    s = line/'
+plugin_case P2163-ai-m1-slashes-anywhere-a-comment T11 "$AIDW" 's@ : "(^|\[ \\t\])//"   #@ : "//"   #@'
+plugin_case P2164-ai-m1-comment-inside-a-string T11 "$AIDW" 's/if (cs \&\& (!rs || cs < rs)) return/if (cs) return/'
+plugin_case P2201-ai-m1-python-marker-slashes T11 "$AIDW" 's@(path ~ /\\\.py\$/) ?@(path ~ /^$/) ?@'
+plugin_case P2202-ai-m1-ts-marker-hash T11 "$AIDW" 's@: "(^|\[ \\t\])//"   #@: "(^|[ \\t])#"   #@'
+plugin_case P2172-ai-design-tier-reason-hidden T11 "$AIDW" 's@TIER, (TIERWHY != "" ? " (" TIERWHY ")" : "")@TIER, ""@'
 
 mutant_group ascent-ai-evidence
 # ascent-ai: check-ai-evidence.sh, the result files against the targets, and json.awk (ADR-031)
@@ -2671,6 +2696,7 @@ plugin_case P1900-ai-l2-missing-notes-accepted T11 "$AIEW" 's/else if (!exists(n
 plugin_case P1901-ai-evidence-exit-zero T11 "$AIEW" 's/^  exit OVER$/  exit 0/'
 plugin_case P1902-ai-evidence-tier-record-unread T11 "$AIEW" 's/TIER = tier_of(tierfile); NFIND/TIER = 3; NFIND/'
 plugin_case P2128-ai-g1-version-path-doubled T11 "$AIEW" 's/ sub(\/\\\/+\$\/, "", vf);//'
+plugin_case P2173-ai-evidence-tier-reason-hidden T11 "$AIEW" 's@TIER, (TIERWHY != "" ? " (" TIERWHY ")" : "")@TIER, ""@'
 plugin_case P1903-ai-evidence-zero-days-accepted T11 "$AIES" "s/grep -Eq '^\[1-9\]\[0-9\]\*\$' || bad/grep -Eq '^[0-9]*\$' || bad/"
 plugin_case P1904-ai-evidence-any-rate-accepted T11 "$AIES" 's/rate_ok "\$RATE" || bad/true || bad/'
 plugin_case P1905-ai-evidence-bad-target-accepted T11 "$AIES" 's/case "\$2" in \[A-Za-z_\]\*=?\*) ;; \*) bad/case "$2" in *) ;; =) bad/'
@@ -2723,6 +2749,7 @@ plugin_case P2159-ai-o1-top-manifests-unread T11 "$AIRT" 's/ || (getline m < upm
 plugin_case P2160-ai-o1-sibling-manifests-read T11 "$AIRS" 's|  for f in "\$d"/pyproject.toml|  for f in "$d"/*/pyproject.toml "$d"/pyproject.toml|'
 plugin_case P2161-ai-o1-up-walk-stops T11 "$AIRS" 's/^while \[ "\$d" != "\." \]; do$/while false; do/'
 plugin_case P1947-ai-runtime-other-roots-read T11 "$AIRT" 's/{ p = norm($0); if (p != "" \&\& mine(p)) scan(p) }/{ p = norm($0); if (p != "") scan(p) }/'
+plugin_case P2174-ai-runtime-tier-reason-hidden T11 "$AIRT" 's@TIER, (TIERWHY != "" ? " (" TIERWHY ")" : "")@TIER, ""@'
 
 mutant_group ascent-ai-rules
 # ascent-ai: the skills, the agent, the AI behavior lens (ADR-031)
@@ -2759,6 +2786,9 @@ plugin_case P2139-ai-guide-read-tool-irreversible T11 "$AIP/references/ai-design
 T11_FORCE=ascent-ai plugin_case P1973-ai-lens-delivery-skill-missing T11 plugins/ascent-delivery/skills/delivery-loop/SKILL.md '/^| AI behavior | `ascent-ai:ai-reviewer`/d'
 T11_FORCE=ascent-ai plugin_case P1974-ai-lens-review-lenses-missing T11 plugins/ascent-delivery/skills/delivery-loop/references/review-lenses.md '/^| AI behavior | `ascent-ai:ai-reviewer`/d'
 T11_FORCE=ascent-ai plugin_case P1975-ai-lens-delivery-readme-missing T11 plugins/ascent-delivery/README.md '/^| AI behavior | `ascent-ai:ai-reviewer`/d'
+plugin_case P2205-ai-agent-unsigned-tier-trusted T11 "$AIP/agents/ai-reviewer.md" 's/, or one that is incomplete or not signed, rate at tier 3/, rate at tier 3/'
+plugin_case P2206-ai-review-a5-any-record T11 "$AIK/ai-review/SKILL.md" 's/irreversible while a signed tier record says/irreversible while the tier record says/'
+plugin_case P2207-ai-rules-unsigned-tier-unsaid T11 "$AIP/references/ai-rules.md" 's/; one that is incomplete or not signed counts as tier 3, and the checker/; the checker/'
 
 mutant_group ascent-delivery-lenses
 DLS2=plugins/ascent-delivery/skills/delivery-loop
@@ -2839,6 +2869,24 @@ plugin_case P2121-hook-mcp-any-server T11 "$HOOK3" 's/if (server !~ \/(\^|\[_-\]
 plugin_case P2140-hook-mcp-hyphen-server-missed T11 "$HOOK3" 's/(\^|\[_-\])github(\[_-\]|\$)/(^|[_])github([_]|$)/'
 plugin_case P2122-hook-mcp-case-sensitive T11 "$HOOK3" 's/server = tolower(substr(rest, 1, i - 1)); action = tolower(substr(rest, i + 2))/server = substr(rest, 1, i - 1); action = substr(rest, i + 2)/'
 plugin_case P2123-hook-mcp-no-server-blocked T11 "$HOOK3" 's/if (i == 0) return ""$/if (i == 0) return tn " — a GitHub write through MCP"/'
+plugin_case P2177-hook-runner-uv-not-stripped T11 "$HOOK3" 's@if (has(" uv poetry pdm pipenv hatch ", w)) {@if (has(" poetry pdm pipenv hatch ", w)) {@'
+plugin_case P2178-hook-runner-uv-tool-not-stripped T11 "$HOOK3" 's@else if ((w == "uv" \&\& SW\[j\] == "tool") ||@else if ((0) ||@'
+plugin_case P2179-hook-runner-poetry-pdm-pipenv-missed T11 "$HOOK3" 's@if (has(" uv poetry pdm pipenv hatch ", w)) {@if (has(" uv hatch ", w)) {@'
+plugin_case P2180-hook-runner-hatch-missed T11 "$HOOK3" 's@if (has(" uv poetry pdm pipenv hatch ", w)) {@if (has(" uv poetry pdm pipenv ", w)) {@'
+plugin_case P2181-hook-runner-options-unskipped T11 "$HOOK3" 's@^      while (k <= SN \&\& SW\[k\] ~ /^-/ \&\& SW\[k\] != "--") {$@      while (0) {@'
+plugin_case P2182-hook-runner-option-values-unskipped T11 "$HOOK3" 's@ --from -C -P --venv @ --from --venv @'
+plugin_case P2183-hook-hatch-global-options-unskipped T11 "$HOOK3" 's@^          " -e --env -p --project --data-dir --cache-dir --config "$@          " "@'
+plugin_case P2184-hook-hatch-env-prefix-kept T11 "$HOOK3" '/if (w == "hatch" \&\& k <= SN \&\& SW\[k\] ~ /d'
+plugin_case P2185-hook-mcp-read-last-blocked T11 "$HOOK3" 's@  if (has(" read get list search ", last) \&\& !has(@  if (0 \&\& !has(@'
+plugin_case P2186-hook-mcp-write-verb-read-allowed T11 "$HOOK3" 's@ lock unlock edit write ", verb)) return ""@ lock unlock edit write ", verb) || 1) return ""@'
+plugin_case P2187-hook-mcp-last-word-whole-name T11 "$HOOK3" 's@last = action; sub(/^\.\*_/, "", last)@last = action@'
+plugin_case P2194-hook-runner-global-options-unskipped T11 "$HOOK3" 's@^      while (j <= SN \&\& SW\[j\] ~ /^-/ \&\& SW\[j\] != "--") { if (has(ro, SW\[j\])) j += 2; else j++ }$@      j = j@'
+plugin_case P2195-hook-runner-global-values-unskipped T11 "$HOOK3" 's@if (has(ro, SW\[j\])) j += 2; else j++@if (0) j += 2; else j++@'
+plugin_case P2196-hook-hatch-env-run-missed T11 "$HOOK3" 's@ || (w == "hatch" \&\& SW\[j\] == "env")) {@) {@'
+plugin_case P2197-hook-uv-tool-version-kept T11 "$HOOK3" 's@^      if (tl \&\& k <= SN) SW\[k\] = pkgname(SW\[k\])$@      tl = 0@'
+plugin_case P2198-hook-run-module-equals-unread T11 "$HOOK3" '/if (SW\[k\] ~ \/^--module=.\/) { SW\[k\] = substr(SW\[k\], 10); break }/d'
+plugin_case P2199-hook-run-exclude-newer-unskipped T11 "$HOOK3" 's@ --exclude-newer --resolution@ --resolution@'
+plugin_case P2200-hook-run-short-index-unskipped T11 "$HOOK3" 's@ --index-url -i --extra-index-url@ --index-url --extra-index-url@'
 mutant_group ownership
 T11_FORCE=none
 OWN=docs/framework/OWNERSHIP.md

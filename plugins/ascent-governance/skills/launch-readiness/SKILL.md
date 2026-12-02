@@ -13,7 +13,7 @@ description: >-
   with a plain-words summary for a person to sign (GOV-L3–L5). It checks that
   the evidence exists and is current, not that the system is good. Claude
   never signs.
-version: 0.3.0
+version: 0.3.1
 allowed-tools: Read, Grep, Glob, Bash(git ls-files:*), Bash(git log:*)
 ---
 

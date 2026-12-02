@@ -94,6 +94,11 @@ matrix() {
   has orphan 'PASS  GOV-A1  support-assistant: tier 2'
   stubs; chk orphan --env local; expect_pass orphan-local; lacks orphan-local 'GOV-A1'
   stubs; no_ai; chk orphan --env beta; expect_pass orphan-no-ai; lacks orphan-no-ai 'tools/bot.py'
+  # a path with a space is named whole, and several are joined with ", "
+  stubs; mk orphan-space ai-tier-multi; mkdir -p "$WORK/orphan-space/my app" "$WORK/orphan-space/tools"
+  printf 'import anthropic\n' > "$WORK/orphan-space/my app/agent.py"; printf 'import anthropic\n' > "$WORK/orphan-space/tools/bot.py"
+  chk orphan-space --env beta; expect_only orphan-space GOV-A1 High
+  has orphan-space 'AI code outside every application ai.applications declares: my app/agent.py, tools/bot.py;'
   # GOV-A1: AI code and no ai.applications is one application, named after the folder, that needs a record
   stubs; mk implicit audit-good; mkdir -p "$WORK/implicit/src"; printf 'from openai import OpenAI\n' > "$WORK/implicit/src/ask.py"
   chk implicit --env beta; expect_only implicit GOV-A1 High
@@ -113,6 +118,12 @@ matrix() {
   # GOV-S1: ai_tier_dir is a path inside the repository
   stubs; mk s1 ai-tier-good; edit s1 "$CON" "$(subst 'ai_tier_dir: docs/governance/ai-tier/' 'ai_tier_dir: /etc/ai-tier')"; chk s1 --env beta
   expect_only s1 GOV-S1 High; has s1 "governance.ai_tier_dir is '/etc/ai-tier'; it is a path inside the repository"
+  # the rejected folder reaches no checker: the AI checks still run, at tier 3, with no --tier-record
+  stubs; mk s1-ai ai-tier-good; edit s1-ai "$CON" "$(subst 'ai_tier_dir: docs/governance/ai-tier/' 'ai_tier_dir: /etc/ai-tier')"
+  edit s1-ai "$CON" "$(subst 'ascent-docs/check-docs]' 'ascent-docs/check-docs, ascent-ai/check-ai-design]')"; chk s1-ai --env beta
+  expect_only s1-ai GOV-S1 High; ran s1-ai ascent-ai/check-ai-design
+  if grep -q -- '/etc/ai-tier' "$WORK/log"; then bad "s1-ai: a checker was given the rejected folder: $(grep -- '/etc/ai-tier' "$WORK/log" | head -1)"; else ok; fi
+  if grep -q -- '--tier-record' "$WORK/log"; then bad "s1-ai: a checker was given --tier-record: $(grep -- '--tier-record' "$WORK/log" | head -1)"; else ok; fi
   stubs; mk s1-up ai-tier-good; edit s1-up "$CON" "$(subst 'ai_tier_dir: docs/governance/ai-tier/' 'ai_tier_dir: ../tiers/')"; chk s1-up --env beta
   expect_only s1-up GOV-S1 High
   # a custom folder

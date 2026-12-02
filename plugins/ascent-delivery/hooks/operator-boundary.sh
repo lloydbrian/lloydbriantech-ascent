@@ -18,7 +18,8 @@
 # `script -c`, `trap '…'`, `parallel` — after stripping prefixes and wrappers
 # (VAR=x, env, sudo, command, exec, time, nohup, nice, ionice, stdbuf, setsid,
 # flock, timeout, watch, xargs, coproc, npx/npm x/pnpm dlx/yarn dlx/bunx/uvx,
-# python -m) and redirects. Quoted text and quoted heredoc bodies are data:
+# uv/poetry/pdm/pipenv/hatch [options] run, uv tool run, hatch env run, python -m) and
+# redirects. Quoted text and quoted heredoc bodies are data:
 # `git commit -m "push later"` is a commit, and `cat > f <<'EOF' … EOF` writes
 # a file. Commands over 512 KB are blocked without parsing.
 #
@@ -59,7 +60,9 @@
 #   MCP tools — GitHub writes. A tool named mcp__<server>__<action>, on a server
 #     that is GitHub's (github, or github joined to other words by _ or -: github_<x>,
 #     <x>_github, github-mcp-server, as plugins and users name it), is
-#     allowed only when the action's first word is get, list, search or view; every
+#     allowed only when the action's first word is get, list, search or view, or its
+#     last word is read, get, list or search and its first is not a write verb
+#     (pull_request_read, actions_list; not mark_all_notifications_read); every
 #     other MCP server passes. Only the tool name is read, never its input.
 #
 # Known limits (documented in the plugin README): commands hidden inside scripts,
@@ -352,7 +355,7 @@ function take_c(k, re,    j) {
 }
 # strip(k): skip prefixes and wrappers; returns the index of the command word,
 # 0 if there is none or the real command was queued (bash -c, su -c, trap …)
-function strip(k,    w, g, j) {
+function strip(k,    w, g, j, ro, tl) {
   for (g = 0; g < 32 && k <= SN; g++) {
     w = SW[k]
     if (w ~ /^[A-Za-z_][A-Za-z0-9_]*\+?=/) { k++; continue }
@@ -398,6 +401,28 @@ function strip(k,    w, g, j) {
     if (w == "su" || w == "runuser") { take_c(k + 1, "^(-c|--command)$"); return 0 }
     if (w == "script") { take_c(k + 1, "^(-[A-Za-z]*c[A-Za-z]*|--command)$"); return 0 }
     if (w == "trap") { if (k < SN && SW[k + 1] !~ /^-/) enqueue(SW[k + 1]); return 0 }
+    # project runners (0.3.1): uv [options] run, uv [options] tool run (as uvx), poetry, pdm
+    # and pipenv [options] run, hatch [options] run|env run [env:]command; the runner's own
+    # options and run's options are skipped (those that take a value, two words)
+    if (has(" uv poetry pdm pipenv hatch ", w)) {
+      ro = (w == "uv") ? " --directory --project --cache-dir --config-file --color --python-preference --allow-insecure-host " : \
+          (w == "poetry") ? " -C --directory -P --project " : (w == "pdm") ? " -c --config " : (w == "pipenv") ? " --python " : \
+          " -e --env -p --project --data-dir --cache-dir --config "
+      j = k + 1
+      while (j <= SN && SW[j] ~ /^-/ && SW[j] != "--") { if (has(ro, SW[j])) j += 2; else j++ }
+      if (SW[j] == "run") j++
+      else if ((w == "uv" && SW[j] == "tool") || (w == "hatch" && SW[j] == "env")) { if (SW[j + 1] != "run") break; j += 2 }
+      else break
+      tl = (w == "uv" && SW[j - 2] == "tool")
+      k = j
+      while (k <= SN && SW[k] ~ /^-/ && SW[k] != "--") {
+        if (SW[k] ~ /^--module=./) { SW[k] = substr(SW[k], 10); break }
+        if (has(" --with --with-editable --with-requirements --python -p --project --directory --package --extra --no-extra --group --only-group --no-group --env-file --index --default-index --index-url -i --extra-index-url -f --find-links --config-file --cache-dir --from -C -P --venv --exclude-newer --resolution --prerelease --refresh-package --reinstall-package --upgrade-package --no-binary-package --no-build-package --index-strategy --keyring-provider --link-mode --python-platform --python-preference --allow-insecure-host --color --skip -e --env --include -x --exclude --filter ", SW[k])) k += 2; else k++
+      }
+      if (tl && k <= SN) SW[k] = pkgname(SW[k])
+      if (w == "hatch" && k <= SN && SW[k] ~ /^[A-Za-z0-9_.-]+:./) SW[k] = substr(SW[k], index(SW[k], ":") + 1)
+      continue
+    }
     if (w == "npx" || w == "pnpx" || w == "bunx" || w == "uvx" || \
         ((w == "pnpm" || w == "yarn") && (SW[k + 1] == "dlx" || SW[k + 1] == "exec")) || \
         (w == "npm" && (SW[k + 1] == "exec" || SW[k + 1] == "x")) || (w == "bun" && SW[k + 1] == "x") || \
@@ -695,13 +720,16 @@ function paid_rule(b, k,    j, o) {
   return ""
 }
 # ---------- MCP tools: GitHub writes ----------
-function mcp_rule(tn,    rest, i, server, action, verb) {
+function mcp_rule(tn,    rest, i, server, action, verb, last) {
   rest = substr(tn, 6); i = index(rest, "__")
   if (i == 0) return ""
   server = tolower(substr(rest, 1, i - 1)); action = tolower(substr(rest, i + 2))
   if (server !~ /(^|[_-])github([_-]|$)/) return ""   # github, github_<x>, <x>_github, github-<x>, <x>-github
-  verb = action; sub(/_.*$/, "", verb)
+  verb = action; sub(/_.*$/, "", verb); last = action; sub(/^.*_/, "", last)
   if (has(" get list search view ", verb)) return ""
+  # 0.3.1: consolidated read tools name their verb last (pull_request_read, actions_list),
+  # unless the name starts with a write verb (mark_all_notifications_read, create_list)
+  if (has(" read get list search ", last) && !has(" add create update delete remove merge push mark set dismiss assign close reopen fork submit request rerun cancel run trigger star unstar lock unlock edit write ", verb)) return ""
   return tn " — a GitHub write through MCP; the operator does it"
 }
 function deploy_rule(b, k,    j) {

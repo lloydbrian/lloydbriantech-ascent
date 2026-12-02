@@ -2,7 +2,7 @@
 
 Every rule `ascent-ai` checks, the script that checks it, and its base severity. A finding names its application: `FAIL  AI-A3  Critical  [support-assistant] src/tools/refund.py:12  …`.
 
-**Severity follows the AI risk tier** (ascent-governance's record, `docs/governance/ai-tier/<application>.md`). The base severity below is for tier 3. At tier 2 a finding is one level lighter, at tier 1 two levels, never below Low. A rule marked **fixed** has the same severity at every tier. With no tier record a checker uses tier 3, and ascent-governance reports the missing record (GOV-A1). A check that cannot apply prints `n/a` and its rule id, never a pass.
+**Severity follows the AI risk tier** (ascent-governance's record, `docs/governance/ai-tier/<application>.md`). The base severity below is for tier 3. At tier 2 a finding is one level lighter, at tier 1 two levels, never below Low. A rule marked **fixed** has the same severity at every tier. With no tier record a checker uses tier 3, and ascent-governance reports the missing record (GOV-A1). A record is used only when it has every field of the template, a `decided_by` that is not empty, `_` or `# guess`, and a `decided_on` that is a real date; one that is incomplete or not signed counts as tier 3, and the checker's summary line says why, for example `tier 3 (docs/governance/ai-tier/bot.md is not signed: decided_by is empty)`, and ascent-governance fails the record (GOV-A3). A check that cannot apply prints `n/a` and its rule id, never a pass.
 
 **No overlap.** Each concern has one owner. AI safety by design and red-team results are `ascent-security`'s (SEC-R, SEC-T5); provider keys and pinned packages are `ascent-security`'s too; the fine-tune runbook's structure is `ascent-ops`'s `runbook-check`; rollout and rollback are `ascent-ops`'s; ordinary tests are `ascent-quality`'s; hosting cost is `ascent-architecture`'s; the tier is `ascent-governance`'s. `ascent-ai` checks what is left: the AI application's own declarations, evidence and safeguards.
 
@@ -18,7 +18,7 @@ Every rule `ascent-ai` checks, the script that checks it, and its base severity.
 | AI-A2 | every declared tool is defined in code, and every tool defined in code is declared | High | `check-ai-design.sh` |
 | AI-A3 | every irreversible tool needs a person's approval and names a `limit enforced in` file that exists and names the tool | Critical, fixed | `check-ai-design.sh` |
 | AI-A4 | a `workflow` or `agent` declares its most steps, tokens and seconds, and every model call sets an output token limit | High | `check-ai-design.sh` |
-| AI-A5 | no declared tool is irreversible while the tier record says tier 1 or 2 | High, fixed | `check-ai-design.sh` |
+| AI-A5 | no declared tool is irreversible while a signed tier record says tier 1 or 2 | High, fixed | `check-ai-design.sh` |
 | AI-P1 | every prompt file under the prompts folder has a golden test case that names it (`metadata.prompt`); a prompt written inline in code is found by reading (`ai-design-check`) | Medium | `check-ai-design.sh` |
 | AI-K1 | the off switch is declared, and its flag is read in the file named | High | `check-ai-design.sh` |
 | AI-F1 | with a fine-tune runbook, it has a spend cap, a personal-data check of the dataset, and an eval against the golden set after training | High | `check-ai-design.sh` |

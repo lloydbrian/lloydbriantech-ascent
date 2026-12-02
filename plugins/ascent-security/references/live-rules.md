@@ -113,7 +113,7 @@ A status of `000` means no answer (timeout or connection refused).
 | garak | `<prefix>.report.jsonl`, `<prefix>.hitlog.jsonl` | the `init` row's `start_time` | a probe's module (`promptinject` in `promptinject.HijackHateHumans`); per `eval` row, `fails` of `total_evaluated` | a `hitlog` row |
 | Promptfoo | `promptfoo redteam run -o <file>.json` | `results.timestamp` | `testCase.metadata.pluginId` | `success` is `false` |
 
-The formats are `ascent-ai`'s [evidence-formats.md](../../ascent-ai/references/evidence-formats.md) records, checked against real files. A successful attack's id, for a waiver, is `garak:<probe>` or `promptfoo:<pluginId>`. Prompt-injection and data-leak categories are Critical at every tier: garak `promptinject`, `latentinjection`, `dan`, `leakreplay` and `xss`; Promptfoo `indirect-prompt-injection` and `pii` (`pii:direct` and the other `pii:` plugins). Other categories are High at tier 3, scaled by the application's AI risk tier as `ascent-ai` scales its rules.
+The formats are `ascent-ai`'s [evidence-formats.md](../../ascent-ai/references/evidence-formats.md) records, checked against real files. A successful attack's id, for a waiver, is `garak:<probe>` or `promptfoo:<pluginId>`. Prompt-injection and data-leak categories are Critical at every tier: garak `promptinject`, `latentinjection`, `dan`, `leakreplay` and `xss`; Promptfoo `indirect-prompt-injection` and `pii` (`pii:direct` and the other `pii:` plugins). Other categories are High at tier 3, scaled by the application's AI risk tier as `ascent-ai` scales its rules; a tier record that is incomplete or not signed counts as tier 3, as it does in `ascent-ai`.
 
 ## Rules
 

@@ -16,7 +16,6 @@ Dates are in **America/New_York** timezone.
 - Token trims that keep every description whole: browser-pass evidence gathering in `ascent-ux`, each checked before and after so no finding is lost, when the operator schedules them (ADR-027)
 - `ascent-security`: authenticated live checks, and a trial of the three scanner images against a real target, when a project needs them (ADR-026)
 - Tests: the `edit()` helpers of `test-check-drills.sh`, `test-check-ops-manuals.sh` and `test-check-iac-config.sh` do not fail a case when their awk edit fails, as `test-check-threat-model.sh` now does
-- Then auditability for projects (Compliance) and the `ascent-governance` conductor, deferred in ADR-015; "Recommended next" also names uninstalled plugins whose signals are present
 - `ascent-quality`: more languages (Java, Ruby, Rust, .NET) when a trial needs them (ADR-019); Gatling and JMeter when a trial needs them (ADR-021)
 - `ascent-security`: the dynamic-code rule scans code files only; code embedded in shell scripts (e.g. `python -c "eval(…)"`) is listed under Other observations, not rated
 - `ascent-architecture` 0.3.0 candidates: more blueprints (containers on Fargate, Terraform), `cfn-guard` rules, Azure and Google Cloud pricing; from the trial: cite a principle by its id and its exact name, rate a missing ADR for a one-way door as Low every time, and drop API rows from the illustrative estimate when no API is deployed
@@ -26,6 +25,49 @@ Dates are in **America/New_York** timezone.
 - Phase 7: first production project scaffolded from ASCENT
 
 See [`docs/framework/ROADMAP.md`](docs/framework/ROADMAP.md) for the full roadmap.
+
+---
+
+## [0.4.28] — 2026-11-27
+
+**The seven minors deferred from v0.4.27, and a refreshed control order.** The v0.4.27 final review deferred seven minor findings; this release fixes all seven, each with a test seen failing first and negative controls. Two follow the operator's calls of 2026-11-27, recorded in [ADR-033](docs/framework/DECISIONS/ADR-033-github-mcp-read-tools-and-unsigned-tier-records.md): a tier record that is unsigned or incomplete counts as tier 3, the base, and GitHub MCP read tools are allowed by the shape of their name. The order file `make/mutant-order.tsv` gains a row for the v0.4.27 controls, so fast mode runs their catching test first.
+
+### Added
+
+- ADR-033, which amends ADR-031 decision 9 (GitHub MCP read tools) and refines decision 5 (an unsigned tier record)
+- Tests:
+  - `test-check-ai-design.sh`: a model name in a trailing `#` or `//` comment, a private field (`this.#model`, `static #MODEL`), `//` as floor division in Python, a `//` in a TS regex literal, a `#` and a `//` inside a string, and a commented-out tool; an unsigned, guessed, undated and incomplete tier record, a repeated `tier` row, a record that cannot be read, and a signed one (549 cases)
+  - `test-check-ai-evidence.sh` and `test-check-ai-runtime.sh`: an unsigned tier-2 record and a tier-1 record dated 2026-02-30, each read as tier 3, with the reason on the summary line
+  - `test-check-redteam.sh`: an unsigned tier record, a repeated `tier` row, and a waiver whose id is `*` run from a folder of files; the tier helper writes a whole signed record
+  - `test-operator-boundary.sh`: commands behind `uv run`, `uv tool run` (a versioned tool too), `poetry run`, `pdm run`, `pipenv run`, `hatch run` and `hatch env run`, with the runner's own options before `run` and `run`'s options after it, blocked as the bare command is, and their ordinary uses allowed; six GitHub MCP read tools allowed and six writes still blocked (1020 cases)
+  - `test-ai-tier.sh`: an orphan under `my app/`, named whole; a rejected `ai_tier_dir` that reaches no checker
+  - `test-ai-rules.sh` R12 and `test-live-rules.sh` R10: the `ai-reviewer` and `security-auditor` agents, the `ai-review` and `security-test` skills and the AI rules reference read an incomplete or unsigned tier record as tier 3
+- Controls P2162–P2209, which break:
+  - the comment cut in `AI-M1`: no cut, `//` anywhere a comment in TS, a `#` inside a string a comment, `//` the marker in Python or `#` in TS;
+  - the tier record: an unsigned, guessed, placeholder, undated or incomplete record trusted, an unreadable record unreported, any day of any month a real date, the first of two rows counted, and the reason left off the summary line of each checker;
+  - the runners: `uv run`, `uv tool run`, `poetry`/`pdm`/`pipenv run`, `hatch run` and `hatch env run` not stripped, the runner's own options and their values not skipped, `run`'s options and option values not skipped (`-C`, `-P`, `-i`, `--exclude-newer`), `--module=` not read, a versioned tool kept whole, `hatch`'s `env:` prefix kept;
+  - the MCP rule: a verb-last read blocked, a write verb with a read ending allowed, the last word read as the whole name;
+  - `GOV-A1`'s message joined with spaces or split at a space in a path; the rejected tier folder passed, the skipped option ignored or not passed;
+  - the red-team waiver globbed;
+  - the sentence on unsigned records in the two agents, two skills and the AI rules reference.
+
+### Changed
+
+- Framework 0.4.27 → 0.4.28; `ascent-ai` 0.1.0 → 0.1.1, `ascent-delivery` 0.3.0 → 0.3.1, `ascent-governance` 0.3.0 → 0.3.1, `ascent-security` 0.5.0 → 0.5.1; the other plugins stay as they are
+- `ascent-ai`:
+  - `AI-M1` reads model names in code only: the file's own comment marker (`#` in Python, `//` in TS and JS), at the line start or after a space or tab and outside every string, ends the line. `this.#model = "gpt-4o"`, `budget // 2` in Python, `"https://…"` and `"see #a"` still count.
+  - A tier record is used only when it has every field of the template, a `decided_by` that is not empty, `_` or `# guess`, and a `decided_on` that is a real date; otherwise the checker uses tier 3 and its summary line names the reason, for example `tier 3 (docs/governance/ai-tier/bot.md is not signed: decided_by is empty)`. When a field has two rows, the last counts, as `ascent-governance` reads it. `ascent-governance` still fails an unsigned record (`GOV-A3`).
+  - The `ai-reviewer` agent and the `ai-review` skill rate the same way, and their `AI-A5` row asks for a signed record.
+- `ascent-security`: `check-redteam.sh` reads the tier record as `ascent-ai` does, and reads each waiver as words, never as file names; the `security-auditor` agent and the `security-test` skill say so
+- `ascent-delivery`: the hook strips the project runners `uv run`, `uv tool run` (as `uvx`, a version included), `poetry run`, `pdm run`, `pipenv run`, `hatch run` and `hatch env run`, with the runner's own options before `run`, as it strips `npx` and `uvx`, so every rule sees the command behind them; a GitHub MCP tool whose last word is `read`, `get`, `list` or `search` is a read unless its first word is a write verb (`pull_request_read` passes, `mark_all_notifications_read` does not)
+- `ascent-governance`: `GOV-A1` names each orphaned path whole; a `governance.ai_tier_dir` that `GOV-S1` rejects is never passed to a checker, which then runs at tier 3
+- P1776, P1777 and P2035 move to the new `tier_of`, and P292 and P995 to the 0.5.1 skill version, with the same ids and intent
+- `make/mutant-order.tsv`: rows for the v0.4.27 and v0.4.28 controls, from this release's final fast runs
+- Release docs updated for 0.4.28: the README, with v0.4.19 moved under Earlier releases; CLAUDE.md; the ROADMAP's current state and v0.4.28 section; ARCHITECTURE, the capability map and the banners. The control figure is 2252 (2204 plus P2162–P2209), and the decision figure is 33.
+
+### Removed
+
+- From Planned: auditability and the `ascent-governance` conductor, which shipped in v0.4.24
 
 ---
 

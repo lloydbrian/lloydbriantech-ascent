@@ -13,7 +13,8 @@
 # its AI design record (references/design-record-template.md); --tier-record its
 # AI risk-tier record (ascent-governance), which scales every severity: the
 # severities below are for tier 3, one level lighter at tier 2, two at tier 1,
-# never below Low, except the rules marked fixed; with no record, tier 3.
+# never below Low, except the rules marked fixed; with no record, or one that is
+# incomplete or not signed, tier 3, and the summary line says why.
 # --prompts and --golden are its prompts folder and golden set, --pilot its pilot
 # result, --selection its model selection record, --fine-tune-runbook its
 # fine-tuning runbook. --env is the environment asked about, and --prod-env the
@@ -40,7 +41,7 @@
 #                   exists and names the tool (fixed)
 #   AI-A4  High     a workflow or an agent declares its most steps, tokens and
 #                   seconds; every model call sets an output token limit
-#   AI-A5  High     no tool is irreversible while the tier record says tier 1
+#   AI-A5  High     no tool is irreversible while a signed tier record says tier 1
 #                   or 2 (fixed)
 #   AI-P1  Medium   every prompt file has a golden test case that names it
 #                   (metadata.prompt)

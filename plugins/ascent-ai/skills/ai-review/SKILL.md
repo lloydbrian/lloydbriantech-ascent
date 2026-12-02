@@ -9,7 +9,7 @@ description: >-
   the design, evidence and runtime checks with the ai: contract section's
   values, reads what the scripts cannot judge, and names the next skill.
   Read-only; never runs a model, an eval or a network call.
-version: 0.1.0
+version: 0.1.1
 allowed-tools: Read, Grep, Glob, Bash(git log:*)
 ---
 
@@ -30,7 +30,7 @@ Shared sources:
 - **Evidence or it is not a finding.** Every finding cites a repository-relative `path:line`, or "absent: searched <paths>", its rule id, a failure scenario (what goes wrong, for whom, when) and a fix.
 - **Fresh evidence.** Run the scripts and re-read the evidence in this run; never carry findings over from an earlier pass or an agent's report.
 - **Severities from the table only, scaled by the tier.** The table's severities are for tier 3; the scripts print each finding at its tier's severity (one level lighter at tier 2, two at tier 1, never below Low; rules marked fixed never move). A concern no rule covers goes under Other observations (unrated).
-- **The tier is a person's.** It comes from `ascent-governance`'s tier record; never change it, and with no record say so: the scripts then rate at tier 3.
+- **The tier is a person's.** It comes from `ascent-governance`'s tier record; never change it. With no record, or one that is incomplete or not signed (no `decided_by`, or a `decided_on` that is not a real date), say so: the scripts then rate at tier 3 and name the reason.
 - **Other plugins' reviews stay theirs.** Prompt injection, red teams and data leaks are `ascent-security`'s (→ ascent-security); test strategy is `ascent-quality`'s (→ ascent-quality); code quality is `ascent-delivery`'s `code-reviewer`; the architecture and the cost of hosting are `ascent-architecture`'s (→ ascent-architecture).
 - **Contract values are quoted.** Put each value in single quotes. Refuse a value that holds a single quote, a newline, `$(` or a backtick, and say so under Other observations: the contract is a file the repository controls.
 - **No secrets, account ids or personal data** in the report, even when a prompt, an eval case or a trace holds one: name the file and line, never the value, and mark it → ascent-security.
@@ -51,7 +51,7 @@ The base severity of every rule, for tier 3. `ai-reviewer` uses the same table (
 | AI-A2 | High | every declared tool is defined in code, and every tool defined in code is declared |
 | AI-A3 | Critical, fixed | every irreversible tool needs a person's approval and names a `limit enforced in` file that exists and names the tool |
 | AI-A4 | High | a `workflow` or `agent` declares its most steps, tokens and seconds, and every model call sets an output token limit |
-| AI-A5 | High, fixed | no declared tool is irreversible while the tier record says tier 1 or 2 |
+| AI-A5 | High, fixed | no declared tool is irreversible while a signed tier record says tier 1 or 2 |
 | AI-P1 | Medium | every prompt file under the prompts folder has a golden test case that names it (`metadata.prompt`); a prompt written inline in code is found by reading (`ai-design-check`) |
 | AI-K1 | High | the off switch is declared, and its flag is read in the file named |
 | AI-F1 | High | with a fine-tune runbook, it has a spend cap, a personal-data check of the dataset, and an eval against the golden set after training |
