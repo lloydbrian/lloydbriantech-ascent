@@ -18,7 +18,10 @@
 #                       tests reads that path; a glob over every plugin's directory
 #                       ("../ascent-*") reads every plugins/ path
 #   plugins/<p>/, tests/plugins/<p>/
-#                       T11 for <p>, the groups <p> and <p>-*, and ownership
+#                       T11 for <p>, the groups <p> and <p>-*, ownership, and the
+#                       controls whose ADAPTS checker is in <p> (ADR-035; the 9th
+#                       field of the list); a change to ascent-governance runs its
+#                       adapters groups whole, as one of its groups
 #   make/check-ownership.sh, tests/meta/test-check-ownership.sh
 #                       T13.0, the ownership and ownership-checker groups
 #   docs/framework/OWNERSHIP.md                       the ownership group
@@ -122,12 +125,15 @@ readers() {  # PATH — T11 for the plugins whose behavior tests read PATH
 everything() { FULL=1; why "$1" "everything: $2"; }
 group() { case "$WHOLE" in *" $1 "*) ;; *) WHOLE="$WHOLE$1 " ;; esac; }
 harness_test() { case " $HARN " in *" $1 "*) ;; *) HARN="$HARN $1" ;; esac; }
-plugin() {  # PATH PLUGIN — T11 for the plugin, its groups and ownership
-  local g gs=""
+plugin() {  # PATH PLUGIN — T11 for the plugin, its groups, ownership and its adapter controls
+  local g gs="" ads
   add_t11 "$2"
   for g in $GROUPS_ALL; do case "$g" in "$2"|"$2"-*) group "$g"; gs="$gs $g" ;; esac; done
   group ownership
-  why "$1" "plugin $2: T11 for $2, groups${gs:- (none)} ownership"
+  # the controls that break this plugin's checker's adapter (ADAPTS, ADR-035)
+  ads=$(awk -F'\t' -v q="$2" '$9 == q { print $2 }' "$W/manifest" | tr '\n' ' ')
+  IDS="$IDS $ads"
+  why "$1" "plugin $2: T11 for $2, groups${gs:- (none)} ownership$([ -z "$ads" ] || echo ", its adapter controls")"
 }
 # changed FILE — the lines the diff adds or removes in FILE, with their sign
 changed() {
