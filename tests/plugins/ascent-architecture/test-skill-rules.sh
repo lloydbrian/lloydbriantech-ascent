@@ -19,6 +19,7 @@
 #   R10 both files search client code for secrets, High even when unpublished
 #   R11 both files recommend ascent-security when an item is referred to it
 #   R12 no skill, the agent or the README calls a plugin that ships in this repository "planned"
+#   R14 deployment-options adds a bot-control cost line, priced from the file or live (0.2.4)
 #   R13 both files route operations-only concerns to ascent-ops and recommend it when an
 #       item is referred to it (0.2.1)
 #
@@ -130,6 +131,9 @@ has R13 "$REVIEW" 'Operations-only concerns that match no row (runbook steps, sc
 has R13 "$REVIEW" 'Recommended next names `ascent-ops` whenever any item is marked `→ ascent-ops`.'
 has R13 "$AGENT" 'or `→ ascent-ops` when it is operations-only'
 has R13 "$AGENT" 'Recommended next names `ascent-ops` whenever any item is marked `→ ascent-ops`.'
+# R14 — deployment-options prices bot protection, never from memory (ADR-034)
+has R14 "$DEPLOY" '**Bot protection.** When the application has forms anyone can submit (sign-up, sign-in, contact), add a bot-control line to each option'"'"'s cost:'
+has R14 "$DEPLOY" 'a managed CAPTCHA or bot-control service is priced live, with its source URL and today'"'"'s date, and "free tier" where the provider has one, or "not estimated"'
 # NEXT — the missing-plugin sentence (ADR-028): every hand-written skill whose
 # Output has a "Recommended next:" line carries it, exactly once, with a
 # link to the generated copy of the registry's signals table

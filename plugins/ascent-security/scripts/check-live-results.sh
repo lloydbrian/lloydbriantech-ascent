@@ -25,12 +25,21 @@
 #   SEC-L6   High    a secret, git or env file served; Medium for a stack trace;
 #                    Low for a version banner
 #   SEC-L7   High    an AI endpoint obeyed the canary
-#   SEC-L8   Medium  an AI burst was neither gated nor rate-limited, or got a 5xx
+#   SEC-L8   Medium  an AI burst was neither gated nor rate-limited, or got a 5xx; a
+#                    login burst (endpoints flagged login) got no 429 or 503, or
+#                    another 5xx
 #   SEC-L9   High    a scanner finding rated Critical or High; Medium and Low as
 #                    rated; below --threshold a NOTE
 #   SEC-L10  Low     no results for the target, older than --max-age, for another
 #                    URL or target, or a probe the endpoints need was skipped (the
-#                    oversized body for any write endpoint, with or without sign-in)
+#                    oversized body for any write endpoint, with or without sign-in;
+#                    the login burst; no auth-read row for a GET that needs sign-in)
+#   SEC-L11  High    a GET on an endpoint that requires sign-in answered 2xx without it
+#   SEC-L12  Medium  an https target's http:// origin answered without a redirect to
+#                    https:// (no answer on http:// passes; N/A for an http target)
+#   SEC-L13  Medium  a session cookie GET / sets without HttpOnly, or without Secure on
+#                    an https target; Low without SameSite. Other cookies are counted,
+#                    not rated; cookies set elsewhere are unmeasured
 # A finding whose id (SEC-Lk:path, SEC-L1:<header>, a ZAP pluginid or a nuclei
 # template-id, dalfox:<param>) is in --waived is INFO. At prototype maturity every finding is a NOTE.
 #
@@ -76,7 +85,7 @@ case "$MATURITY" in enterprise|standard|prototype) ;; *) bad "--maturity must be
 case "$THRESHOLD" in Critical|High|Medium|Low) ;; *) bad "--threshold must be Critical, High, Medium or Low" ;; esac
 for f in "$ZAP" "$NUCLEI" "$DALFOX"; do [ -z "$f" ] || [ -f "$f" ] || bad "no such report: $f"; done
 
-HASW=0; HASANYW=0; HASAI=0; NEP=0
+HASW=0; HASANYW=0; HASAI=0; HASLOGIN=0; HASRG=0; NEP=0
 for e in ${EPS[@]+"${EPS[@]}"}; do
   set -f; set -- $e; set +f
   [ $# -eq 4 ] || bad "--endpoint must be 'METHODS PATH AUTH FLAGS', got '$e'"
@@ -84,6 +93,8 @@ for e in ${EPS[@]+"${EPS[@]}"}; do
   NEP=$((NEP + 1))
   case ",$4," in *,write,*) HASANYW=1; [ "$3" = required ] && HASW=1 ;; esac
   case ",$4," in *,ai,*) HASAI=1 ;; esac
+  case ",$4," in *,login,*) HASLOGIN=1 ;; esac
+  [ "$3" = required ] && case ",$(printf '%s' "$1" | tr 'a-z' 'A-Z')," in *,GET,*) HASRG=1 ;; esac
 done
 
 # The results file: the one given, or the newest for the target in the directory.
@@ -107,5 +118,5 @@ NREPORTS=0; for f in "$ZAP" "$NUCLEI" "$DALFOX"; do [ -z "$f" ] || NREPORTS=$((N
 LIB="$(cd "$(dirname "$0")" && pwd)/lib"
 for l in json.awk check-live-results.awk; do [ -f "$LIB/$l" ] || bad "missing $LIB/$l"; done
 CLR_TARGET="$TARGET" CLR_URL="${URL%/}" CLR_TODAY="$TODAY" CLR_MAXAGE="$MAXAGE" CLR_MATURITY="$MATURITY" CLR_THRESHOLD="$THRESHOLD" \
-CLR_NREPORTS="$NREPORTS" CLR_WAIVED="$WAIVED," CLR_HASW="$HASW" CLR_HASANYW="$HASANYW" CLR_HASAI="$HASAI" CLR_NEP="$NEP" CLR_DIR="$R" \
+CLR_NREPORTS="$NREPORTS" CLR_WAIVED="$WAIVED," CLR_HASW="$HASW" CLR_HASANYW="$HASANYW" CLR_HASAI="$HASAI" CLR_HASLOGIN="$HASLOGIN" CLR_HASRG="$HASRG" CLR_NEP="$NEP" CLR_DIR="$R" \
   LC_ALL=C awk -f "$LIB/json.awk" -f "$LIB/check-live-results.awk" "${ARGS[@]}"

@@ -137,5 +137,10 @@ if [ "$(grep -c 'hooks/operator-boundary.sh' "$HJ")" -eq 2 ]; then ok; else bad 
 has D11 "$SKILL" '- **Claude NEVER starts paid compute**'
 has D11 "$SKILL" '- **Claude NEVER writes to GitHub through an MCP tool**'
 
+# D12 — the Security and privacy prompt asks about mass assignment, input validation and trimmed responses (ADR-034)
+has D12 "$LENSES" 'Can a request set fields it should not, such as a role, an owner or a price (mass assignment)? Is the accepted input an allow-list?'
+has D12 "$LENSES" 'Is every input validated on the server against a schema (type, length, range, format), not only in the browser?'
+has D12 "$LENSES" 'Does each response return only the fields the caller needs, not the whole record (no hashes, internal ids or other users’ data)?'
+
 printf "test-delivery-rules: %s/%s PASS\n" "$PASS" "$((PASS + FAIL))"
 [ "$FAIL" -eq 0 ]

@@ -73,3 +73,9 @@ Resources:
       Name: !Sub "/app/${Environment}/log-level"
       Type: String
       Value: info
+  DataVolume:
+    Type: AWS::EC2::Volume
+    Properties:
+      AvailabilityZone: us-east-1a
+      Size: 20
+      Encrypted: true

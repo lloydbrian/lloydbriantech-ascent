@@ -2,7 +2,8 @@
 # Behavior test for plugins/ascent-security/scripts/check-live-results.sh.
 #
 # The good fixture (fixtures/live/results: a hardened target's results) passes
-# SEC-L1–L8 and SEC-L10 and leaves SEC-L9 N/A. Each check then gets negative
+# SEC-L1–L8, SEC-L10, SEC-L11 and SEC-L13 and leaves SEC-L9 and SEC-L12 (an http
+# target) N/A. Each check then gets negative
 # controls: a copy with one row changed fails that check and no other. Also covers
 # the scanner reports (ZAP JSON, nuclei JSONL, dalfox) against the threshold,
 # waivers, prototype maturity, the newest file chosen from a folder, and bad input.
@@ -30,7 +31,7 @@ run() { (PATH="$SHIM:$PATH" bash "$CHECK" "$@") >"$WORK/out" 2>"$WORK/err"; RC=$
 chk() {
   local n="$1"; shift
   run --target local --url http://127.0.0.1:8080 --today "${TODAY:-2026-11-20}" --maturity "${MATURITY:-enterprise}" \
-    --endpoint 'GET,DELETE /api/items/{id} required write' --endpoint 'POST /api/items required write' --endpoint 'POST /api/chat required ai' \
+    --endpoint 'GET,DELETE /api/items/{id} required write' --endpoint 'POST /api/items required write' --endpoint 'POST /api/chat required ai' --endpoint 'POST /api/login none login' \
     "$@" "$WORK/$n"
 }
 mk() { rm -rf "${WORK:?}/$1"; mkdir -p "$WORK/$1"; cp "$FX/results/$RES" "$WORK/$1/"; }
@@ -39,6 +40,9 @@ setrow() {
   awk -F'\t' -v OFS='\t' -v p="$2" -v m="$3" -v pa="$4" -v s="$5" -v d="$6" '$1 == p && $2 == m && $3 == pa && !done { $4 = s; $5 = d; done = 1 } { print }' "$WORK/$1/$RES" > "$WORK/edit.tmp"
   if cmp -s "$WORK/$1/$RES" "$WORK/edit.tmp"; then bad "$1: setrow $2 $3 $4 changed nothing (stale anchor)"; return 1; fi
   mv "$WORK/edit.tmp" "$WORK/$1/$RES"
+}
+droprow() {  # NAME PROBE — delete every row of PROBE
+  awk -F'\t' -v p="$2" '$1 != p' "$WORK/$1/$RES" > "$WORK/edit.tmp"; mv "$WORK/edit.tmp" "$WORK/$1/$RES"
 }
 sethead() {  # NAME KEY VALUE
   awk -F'\t' -v OFS='\t' -v k="# $2" -v v="$3" '$1 == k { $2 = v } { print }' "$WORK/$1/$RES" > "$WORK/edit.tmp"; mv "$WORK/edit.tmp" "$WORK/$1/$RES"
@@ -58,8 +62,8 @@ lacks() { if printf '%s\n' "$OUT" | grep -qF -- "$2"; then bad "$1: output must 
 
 matrix() {
   mk good; chk good
-  if [ "$RC" -eq 0 ] && [ "$(printf '%s\n' "$OUT" | grep -c '^PASS ')" -eq 9 ] && printf '%s\n' "$OUT" | grep -q '^N/A   SEC-L9 .*no --zap'; then ok
-  else bad "good fixture should pass 9 and leave SEC-L9 N/A: exit $RC $(printf '%s\n' "$OUT" | grep -vE '^PASS' | tr '\n' ';')"; fi
+  if [ "$RC" -eq 0 ] && [ "$(printf '%s\n' "$OUT" | grep -c '^PASS ')" -eq 11 ] && printf '%s\n' "$OUT" | grep -q '^N/A   SEC-L9 .*no --zap' && printf '%s\n' "$OUT" | grep -q '^N/A   SEC-L12 .*the target is http://'; then ok
+  else bad "good fixture should pass 11 and leave SEC-L9 and SEC-L12 N/A: exit $RC $(printf '%s\n' "$OUT" | grep -vE '^PASS' | tr '\n' ';')"; fi
   has good 'results show what the target answered when the checks ran, not that it is unchanged since'
 
   # SEC-L1 — security headers
@@ -113,6 +117,52 @@ matrix() {
   mk l8-limit5xx; setrow l8-limit5xx burst POST /api/chat - '429=9;503=1' && chk l8-limit5xx && expect_only l8-limit5xx SEC-L8 Medium
   has l8-limit5xx '1 of 10 burst requests failed'
   mk l8-mixed; setrow l8-mixed burst POST /api/chat - '200=2;401=8' && chk l8-mixed && expect_only l8-mixed SEC-L8 Medium
+
+  mk l8-login; setrow l8-login login-burst POST /api/login - '401=20' && chk l8-login && expect_only l8-login SEC-L8 Medium
+  has l8-login 'POST /api/login: 20 login attempts in a burst, none rate-limited'
+  mk l8-login-gated; setrow l8-login-gated login-burst POST /api/login - '403=20' && chk l8-login-gated && expect_only l8-login-gated SEC-L8 Medium
+  mk l8-login-5xx; setrow l8-login-5xx login-burst POST /api/login - '429=18;502=2' && chk l8-login-5xx && expect_only l8-login-5xx SEC-L8 Medium
+  has l8-login-5xx '2 of 20 login attempts failed'
+  mk l8-login-503; setrow l8-login-503 login-burst POST /api/login - '401=10;503=10' && chk l8-login-503 && expect_pass l8-login-503
+  mk l8-login-skip; setrow l8-login-skip login-burst POST /api/login - 'skipped=no --allow-login' && chk l8-login-skip && expect_only l8-login-skip SEC-L10 Low
+  has l8-login-skip 'login-burst was skipped (no --allow-login): SEC-L8 for login endpoints is unmeasured'
+
+  # SEC-L11 — reads that need sign-in
+  mk l11; setrow l11 auth-read GET /api/items/ascent-probe 200 - && chk l11 && expect_only l11 SEC-L11 High
+  has l11 'GET /api/items/ascent-probe answered 200 without sign-in'
+  for s in 302 403 404; do mk "l11-$s"; setrow "l11-$s" auth-read GET /api/items/ascent-probe "$s" - && chk "l11-$s" && expect_pass "l11-$s"; done
+  mk l11-waived; setrow l11-waived auth-read GET /api/items/ascent-probe 200 - && chk l11-waived --waived SEC-L11:/api/items/ascent-probe && expect_pass l11-waived
+  mk l11-old; droprow l11-old auth-read; chk l11-old; expect_only l11-old SEC-L10 Low
+  has l11-old 'N/A   SEC-L11  reads that need sign-in refuse it (unmeasured: no auth-read results)'
+  mk l11-none; droprow l11-none auth-read
+  run --target local --url http://127.0.0.1:8080 --today 2026-11-20 --endpoint 'POST /api/items required write' --endpoint 'GET /api/catalog none -' "$WORK/l11-none"
+  has l11-none 'N/A   SEC-L11  reads that need sign-in refuse it (no GET endpoint that requires sign-in)'
+
+  # SEC-L12 — http redirects to https
+  mk l12; setrow l12 https-redirect - - 200 'https=0' && chk l12 && expect_only l12 SEC-L12 Medium
+  has l12 'http:// answered 200 with no redirect to https://'
+  mk l12-ok; setrow l12-ok https-redirect - - 308 'https=1' && chk l12-ok && expect_pass l12-ok
+  has l12-ok 'PASS  SEC-L12'
+  mk l12-closed; setrow l12-closed https-redirect - - 000 'https=0' && chk l12-closed && expect_pass l12-closed
+  mk l12-old; droprow l12-old https-redirect; sethead l12-old url https://127.0.0.1:8080
+  run --target local --url https://127.0.0.1:8080 --today 2026-11-20 --endpoint 'POST /api/items required write' "$WORK/l12-old"
+  expect_only l12-old SEC-L10 Low
+  has l12-old 'no https-redirect result for an https target: SEC-L12 is unmeasured'
+  has l12-old 'N/A   SEC-L12  http redirects to https (unmeasured: no https-redirect result)'
+  mk l12-elsewhere; setrow l12-elsewhere https-redirect - - 301 'https=0' && chk l12-elsewhere && expect_only l12-elsewhere SEC-L12 Medium
+
+  # SEC-L13 — session cookie flags
+  mk l13; setrow l13 headers GET / 200 'cookies=2;cookie-nohttponly=1' && chk l13 && expect_only l13 SEC-L13 Medium
+  has l13 '1 session cookie(s) without HttpOnly'
+  mk l13-ss; setrow l13-ss headers GET / 200 'cookies=1;cookie-nosamesite=1' && chk l13-ss && expect_only l13-ss SEC-L13 Low
+  mk l13-http; setrow l13-http headers GET / 200 'cookies=1;cookie-nosecure=1' && chk l13-http && expect_pass l13-http
+  mk l13-https; setrow l13-https headers GET / 200 'cookies=1;cookie-nosecure=1' && sethead l13-https url https://127.0.0.1:8080
+  run --target local --url https://127.0.0.1:8080 --today 2026-11-20 --endpoint 'GET,DELETE /api/items/{id} required write' --endpoint 'POST /api/items required write' --endpoint 'POST /api/chat required ai' --endpoint 'POST /api/login none login' "$WORK/l13-https"
+  expect_only l13-https SEC-L13 Medium
+  mk l13-none; setrow l13-none headers GET / 200 - && chk l13-none && expect_pass l13-none
+  has l13-none 'N/A   SEC-L13  session cookies flagged HttpOnly, Secure and SameSite (no cookie set by GET /; cookies set elsewhere are unmeasured)'
+  mk l13-both; setrow l13-both headers GET / 200 'missing=referrer-policy;cookies=1;cookie-nohttponly=1' && chk l13-both
+  has l13-both 'FAIL  SEC-L1 '; has l13-both 'FAIL  SEC-L13 '
 
   # SEC-L9 — scanner reports
   mk l9; chk l9 --zap "$FX/zap-report.json"; expect_only l9-zap SEC-L9 High

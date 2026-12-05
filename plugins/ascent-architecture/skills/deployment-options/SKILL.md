@@ -7,7 +7,7 @@ description: >-
   deployment options by setup effort, dated monthly cost estimate, operations
   burden and maturity fit, recommends one, drafts the ADR, and hands over a
   blueprint the operator deploys. Read-only.
-version: 0.2.3
+version: 0.2.4
 allowed-tools: Read, Grep, Glob
 ---
 
@@ -71,6 +71,8 @@ bash "$PLUGIN_ROOT/scripts/estimate-cost.sh" \
 ### Step 4 — Setup and operations effort
 
 For each shortlisted option, state: one-time setup (accounts, certificates, DNS, IaC, CI), recurring work (patching, runtime upgrades, certificate renewals, backup tests, cost reviews), and on-call exposure. Compare against the maturity target in section 5 of [architecture-principles.md](../../references/architecture-principles.md): which items the option meets out of the box, and which need work or a waiver.
+
+**Bot protection.** When the application has forms anyone can submit (sign-up, sign-in, contact), add a bot-control line to each option's cost: a rate-based AWS WAF rule is priced from the pricing file (`waf_web_acls`, `waf_rules`, `waf_requests`; a CloudFront flat-rate plan includes WAF), and a managed CAPTCHA or bot-control service is priced live, with its source URL and today's date, and "free tier" where the provider has one, or "not estimated". Never price one from memory. The threat model's S and D rows say which forms need it.
 
 ### Step 5 — Recommendation and ADR draft
 

@@ -58,7 +58,7 @@ Give each fallback reviewer the diff, the acceptance criteria, its prompt, and t
 
 ### Security and privacy
 
-> Lens: security and privacy. Look for injection (SQL, shell, template, path), missing authorization checks, secrets or credentials in code, config or logs, and personal data written to logs, analytics or third parties. Check unsafe deserialization or `eval`; CORS, CSP and cookie flags on changed endpoints; dependency additions with known risk; and data retained longer than needed. Never quote a secret value. Cite the `file:line` and the pattern.
+> Lens: security and privacy. Look for injection (SQL, shell, template, path), missing authorization checks, secrets or credentials in code, config or logs, and personal data written to logs, analytics or third parties. Check unsafe deserialization or `eval`; CORS, CSP and cookie flags on changed endpoints; dependency additions with known risk; and data retained longer than needed. Can a request set fields it should not, such as a role, an owner or a price (mass assignment)? Is the accepted input an allow-list? Is every input validated on the server against a schema (type, length, range, format), not only in the browser? Does each response return only the fields the caller needs, not the whole record (no hashes, internal ids or other users’ data)? Never quote a secret value. Cite the `file:line` and the pattern.
 
 ### Architecture and cost
 

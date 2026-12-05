@@ -1,6 +1,10 @@
 # check-iac-config.awk — the checks of check-iac-config.sh, which passes the file list and
 # the ENVIRON values. A separate file keeps bash 3.2 from parsing the program
 # (a quoted heredoc inside $(...) breaks there). Run with LC_ALL=C.
+# OPS-S11: the resources that hold data and the key that encrypts it at rest. S3 and DynamoDB
+# are left out: AWS encrypts both by default.
+BEGIN { EKEY["aws_db_instance"] = EKEY["aws_rds_cluster"] = "storage_encrypted"; EKEY["aws_ebs_volume"] = EKEY["aws_efs_file_system"] = "encrypted"
+  CKEY["AWS::RDS::DBInstance"] = CKEY["AWS::RDS::DBCluster"] = "StorageEncrypted"; CKEY["AWS::EC2::Volume"] = CKEY["AWS::EFS::FileSystem"] = "Encrypted" }
 BEGIN { STATES = ENVIRON["CIC_STATES"]; ENVFILES = ENVIRON["CIC_ENVFILES"]; NOTES = ENVIRON["CIC_NOTES"]; MANUAL = ENVIRON["CIC_MANUAL"]; MTEXT = ENVIRON["CIC_MTEXT"] }
 function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
 function ind(s) { match(s, /^ */); return RLENGTH }
@@ -54,6 +58,8 @@ function tfkv(k, v) {
     if (k == "type") { tfType = trim(v); gsub(/"/, "", tfType) }
     if (k == "secret_id" && tfT == "aws_secretsmanager_secret_rotation" && match(v, /aws_secretsmanager_secret\.[A-Za-z0-9_-]+/)) { s = substr(v, RSTART, RLENGTH); sub(/^aws_secretsmanager_secret\./, "", s); ROT[s] = 1 }
     if (k == "name" && tfT == "aws_ssm_parameter") tfSecretRef = v
+    if ((pre == 1 || one) && tfT == "aws_db_instance" && k == "replicate_source_db") tfInh = 1
+    if ((pre == 1 || one) && (tfT in EKEY) && k == EKEY[tfT]) tfEnc = (trim(v) ~ /^"?false"?$/) ? 0 : 1
     if (k != "environment" && secretish(k) && literal(v, 0)) fail("S1", "High", at(), "literal value for " k " in " (tfT != "" ? tfT "." tfN : (tfB != "" ? tfB : "configuration")))
   }
 }
@@ -77,6 +83,7 @@ function cfnEnd() {
   if (sec == "Resources") {
     if (rtype == "AWS::SecretsManager::Secret") { SECRET[++NSEC] = item; SECAT[NSEC] = FN ":" itemL }
     if (rtype == "AWS::SecretsManager::RotationSchedule" && rotref != "") ROT[rotref] = 1
+    if (rtype in CKEY) { CHK["S11"]++; if (cEnc != 1 && !cInh) fail("S11", "High", FN ":" itemL, rtype " " item (cEnc == 0 ? " sets " CKEY[rtype] ": false" : " has no " CKEY[rtype] ": true") "; its data is not encrypted at rest") }
     if (rtype == "AWS::SSM::Parameter") { CHK["S3"]++; if (secretish(item) || secretish(ssmname)) fail("S3", "High", FN ":" itemL, "SSM parameter " item " holds a secret as a plain String (CloudFormation cannot create SecureString); use AWS::SecretsManager::Secret") }
   }
   item = ""
@@ -100,7 +107,7 @@ K == "cfn" {
   if (i == 0) { cfnEnd(); sec = line; sub(/:.*/, "", sec); lvl = -1; next }
   if (sec != "Parameters" && sec != "Resources") next
   if (lvl < 0) lvl = i
-  if (i == lvl) { cfnEnd(); item = trim(line); sub(/:.*/, "", item); itemL = FNR; noecho = 0; rtype = ""; rotref = ""; ssmname = ""; envI = -1; actI = -1; next }
+  if (i == lvl) { cfnEnd(); item = trim(line); sub(/:.*/, "", item); itemL = FNR; noecho = 0; cEnc = -1; cInh = 0; rtype = ""; rotref = ""; ssmname = ""; envI = -1; actI = -1; next }
   if (rtype == "AWS::KMS::Key") {
     if (line ~ /^ *- +["']?(Sid|Effect|Principal|NotPrincipal|Action|NotAction|Resource|Condition)["']? *:/) kmsFlush()
     if (line ~ /:root["']?( |$)/) kmsRoot = 1
@@ -120,6 +127,9 @@ K == "cfn" {
     next
   }
   if (YK == "Type" && rtype == "") { rtype = YV; gsub(/["']/, "", rtype) }
+  if ((rtype in CKEY) && YK == CKEY[rtype]) cEnc = (tolower(YV) ~ /^["']?false["']?$/) ? 0 : 1
+  # An Aurora member or a read replica takes its encryption from the cluster or the source.
+  if (rtype == "AWS::RDS::DBInstance" && YK ~ /^(DBClusterIdentifier|SourceDBInstanceIdentifier)$/) cInh = 1
   if (YK == "SecretId" && YV == "") rotNext = 1
   if (YK == "SecretId") { rotref = YV; sub(/^!Ref */, "", rotref); sub(/^Ref: */, "", rotref); gsub(/["']/, "", rotref) }
   if (YK == "Name" && envI < 0) { ssmname = YV }
@@ -157,7 +167,7 @@ K == "tf" || K == "tfvars" {
   pre = tfD
   if (tfD == 0) {
     tfB = ""; tfN = ""; tfT = ""
-    if (match(line, /^(resource|data) "[^"]+" "[^"]+"/)) { s = substr(line, RSTART, RLENGTH); split(s, P, "\""); tfB = P[1]; tfT = P[2]; tfN = P[4]; sub(/ +$/, "", tfB); if (tfB == "resource") TFRES++; tfL = FNR; tfSens = 0; tfType = ""; tfSecretRef = "" }
+    if (match(line, /^(resource|data) "[^"]+" "[^"]+"/)) { s = substr(line, RSTART, RLENGTH); split(s, P, "\""); tfB = P[1]; tfT = P[2]; tfN = P[4]; sub(/ +$/, "", tfB); if (tfB == "resource") TFRES++; tfL = FNR; tfSens = 0; tfType = ""; tfSecretRef = ""; tfEnc = -1; tfInh = 0 }
     else if (match(line, /^(variable|output) "[^"]+"/)) { s = substr(line, RSTART, RLENGTH); split(s, P, "\""); tfB = P[1]; tfN = P[2]; sub(/ +$/, "", tfB); tfL = FNR; tfSens = 0 }
     else if (match(line, /^(provider|module) "[^"]+"/)) { s = substr(line, RSTART, RLENGTH); split(s, P, "\""); tfB = P[1]; tfT = P[1]; tfN = P[2]; sub(/ +$/, "", tfB); sub(/ +$/, "", tfT); if (tfB == "module") TFRES++ }
     else if (line ~ /^terraform *\{/) tfB = "terraform"
@@ -220,6 +230,7 @@ K == "tf" || K == "tfvars" {
     }
     if ((tfB == "variable" || tfB == "output") && secretish(tfN)) { CHK["S2"]++; if (!tfSens) fail("S2", "Medium", FN ":" tfL, tfB " " tfN " is sensitive but has no sensitive = true") }
     if (tfT == "aws_secretsmanager_secret") { SECRET[++NSEC] = tfN; SECAT[NSEC] = FN ":" tfL }
+    if (tfB == "resource" && (tfT in EKEY)) { CHK["S11"]++; if (tfEnc != 1 && !tfInh) fail("S11", "High", FN ":" tfL, tfT "." tfN (tfEnc == 0 ? " sets " EKEY[tfT] " = false" : " has no " EKEY[tfT] " = true") "; its data is not encrypted at rest" (tfT == "aws_ebs_volume" ? " (unless EBS encryption by default is on for the account, which the IaC does not show)" : "")) }
     if (tfT == "aws_ssm_parameter") { CHK["S3"]++; if (tfType != "SecureString" && (secretish(tfN) || secretish(tfSecretRef))) fail("S3", "High", FN ":" tfL, "SSM parameter " tfN " holds a secret but its type is not SecureString") }
     tfB = ""; tfT = ""; tfN = ""
   }
@@ -328,7 +339,7 @@ END {
       if (nm > 0) fail("S10", "Low", MANUAL ":1", nm " of " NPARAM + NVAR " configuration parameter(s) not documented in the manual: " miss (nm > 10 ? ", ..." : ""))
     }
   }
-  split("S1 S2 S3 S4 S5 S6 S7 S8 S9 S10", ORDER, " ")
+  split("S1 S2 S3 S4 S5 S6 S7 S8 S9 S10 S11", ORDER, " ")
   D["S1"] = "no secret values written as literals or defaults"
   D["S2"] = "sensitive parameters are marked (NoEcho, sensitive)"
   D["S3"] = "secrets come from a secret store, not plain environment values"
@@ -339,8 +350,9 @@ END {
   D["S8"] = "no .env file in an image or a production Compose file"
   D["S9"] = "drift is detected and not hidden"
   D["S10"] = "configuration is documented in the manual"
+  D["S11"] = "data stores are encrypted at rest"
   CHK["S8"] = KN["docker"] + KN["compose"]
-  for (j = 1; j <= 10; j++) {
+  for (j = 1; j <= 11; j++) {
     k = ORDER[j]
     if (NF_[k] > 0) printf "%s", OUT[k]
     else if (k == "S10" && MANUAL == "") printf "N/A   %-7s %s (no --manual given)\n", "OPS-" k, D[k]
