@@ -147,6 +147,9 @@ fi
 # --record, --html and --from are read from where the command is run, as --contract and --plugins are
 CALLER="$PWD"; RECORD_ARG="$RECORD"
 abspath() { case "$1" in /*) printf '%s' "$1" ;; *) printf '%s/%s' "$CALLER" "$1" ;; esac; }
+# A contract path that leaves the repository: absolute, or with a .. component. GOV-S1's awk
+# below tests the same forms (/^\// and /(^|\/)\.\.(\/|$)/); change both together.
+outside_repo() { case "$1" in /*|..|../*|*/..|*/../*) return 0 ;; esac; return 1; }
 [ -z "$HTML" ] || HTML=$(abspath "$HTML")
 [ -z "$FROM" ] || FROM=$(abspath "$FROM")
 [ -z "$RECORD" ] || RECORD=$(abspath "$RECORD")
@@ -294,6 +297,7 @@ done < <(awk -F '\t' '
     if (k == "governance") why = "is " q v q "; the section is a map of keys"
     else if (k == "governance.maturity_target") { if (v != "prototype" && v != "standard" && v != "enterprise") why = "is " q v q "; it is prototype, standard or enterprise, in lower case" }
     else if (k ~ /^governance\.environments\[[0-9]+\]$/ || k ~ /^governance\.approvers\[[0-9]+\]$/ || k == "governance.adr_dir") { }
+    # the forms outside_repo() tests
     else if (k == "governance.review_log" || k == "governance.launch_dir" || k == "governance.ai_tier_dir") { if (v ~ /^\// || v ~ /(^|\/)\.\.(\/|$)/) why = "is " q v q "; it is a path inside the repository" }
     else if (k ~ /^governance\.waivers\[[0-9]+\]/) { }
     else if (k ~ /^governance\.floors\.[^.[]+\.checks\[[0-9]+\]$/ || k ~ /^governance\.floors\.[^.[]+\.reviews\.[^.[]+$/) { }
@@ -560,7 +564,7 @@ run_items() {  # CHECK CHECKER SCRIPT: the checker once for each AI application,
 : > "$T/seen"
 # a tier-record folder GOV-S1 rejects (outside the repository) reaches no checker; the
 # checkers then run at tier 3, the strictest
-ADAPT_SKIP=""; case "$(cget governance.ai_tier_dir)" in /*|..|../*|*/..|*/../*) ADAPT_SKIP=--tier-record ;; esac
+ADAPT_SKIP=""; if outside_repo "$(cget governance.ai_tier_dir)"; then ADAPT_SKIP=--tier-record; fi
 while IFS="$TAB" read -r kind name rung rest; do
   [ "$kind" = check ] || continue
   grep -qxF -- "$name" "$T/seen" && continue
@@ -574,7 +578,7 @@ AI_TIER_DIR=$(cget governance.ai_tier_dir); AI_TIER_DIR="${AI_TIER_DIR:-docs/gov
 awk -F '\t' '$1 ~ /^ai\.applications\[[0-9]+\]\.name$/ { print $2 "\t" $3 }' "$T/c.tsv" | while IFS="$TAB" read -r n ln; do
   if [ -n "$IMPLICIT" ]; then printf '%s\tthe repository (ascent-ai found AI code; ai.applications declares none)\n' "$n"; else printf '%s\t%s:%s\n' "$n" "$CNAME" "$ln"; fi
 done > "$T/apps.tsv"
-case "$AI_TIER_DIR" in /*|..|../*|*/..|*/../*) : > "$T/apps.tsv" ;; esac   # GOV-S1 reports it; no record is read from outside the repository
+if outside_repo "$AI_TIER_DIR"; then : > "$T/apps.tsv"; fi   # GOV-S1 reports it; no record is read from outside the repository
 if [ -s "$T/apps.tsv" ] && { [ "$ENVNAME" != "${LADDER%% *}" ] || [ "$NRUNGS" -eq 1 ]; }; then
   awk -F '\t' -v today="$TODAY" -v dir="$AI_TIER_DIR" -v cname="${CNAME:-the contract}" -f "$LIB/ai-tier.awk" "$T/c.tsv" "$T/apps.tsv" >> "$T/items.tsv"
 fi

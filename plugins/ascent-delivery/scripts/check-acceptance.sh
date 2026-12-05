@@ -19,7 +19,9 @@
 #           exists inside the repository, or "manual: <what was checked>"; several
 #           items are separated by ";". A record with no criteria fails.
 #   DEL-A2  every criterion is accepted by a person, by name, on a date (YYYY-MM-DD,
-#           a real date, not after today). Claude, an assistant or a placeholder
+#           a real date, not after today; ASCENT_TODAY=YYYY-MM-DD sets today for tests,
+#           and an unreal one is bad input, exit 2).
+#           Claude, an assistant or a placeholder
 #           (TBD, -, <name>) is not a person.
 #   DEL-A3  with --acceptor, every "Accepted by" is one of the listed people
 #           (case and spacing ignored)
@@ -27,7 +29,7 @@
 # Output: one FAIL line per finding (FAIL  DEL-An  High   record:line  message), a PASS
 # line per check with no finding (with the count checked), N/A for DEL-A2 and DEL-A3
 # with --draft and for DEL-A3 with no --acceptor, then "check-acceptance: ...".
-# Exit: 0 no FAIL; 1 at least one FAIL; 2 bad input (no record, or no acceptance table).
+# Exit: 0 no FAIL; 1 at least one FAIL; 2 bad input (no record, no acceptance table, or an unreal ASCENT_TODAY).
 # Portable: GNU/Linux and BSD/macOS, bash 3.2+, POSIX awk, run with LC_ALL=C.
 
 set -euo pipefail
@@ -92,6 +94,8 @@ function real_date(d,   y, m, dd, ml) {
 }
 BEGIN {
   REC = ENVIRON["A_RECORD"]; ROOT = ENVIRON["A_ROOT"]; DRAFT = ENVIRON["A_DRAFT"] + 0; TODAY = ENVIRON["A_TODAY"]
+  # dates compare as strings, so an unreal ASCENT_TODAY (2026-12-3, today) would pass a future sign-off
+  if (!real_date(TODAY)) { print "check-acceptance: ASCENT_TODAY must be a real date YYYY-MM-DD (got \"" TODAY "\")" > "/dev/stderr"; exit 2 }
   na = split(ENVIRON["A_ACCEPTORS"], al, "\n"); NACC = 0
   for (i = 1; i <= na; i++) if (trim(al[i]) != "") { ACC[norm(al[i])] = 1; NACC++ }
   D["A1"] = "every criterion has evidence"; D["A2"] = "every criterion is accepted by a person, by name and date"
@@ -144,5 +148,5 @@ BEGIN {
   printf "check-acceptance: %s, %d criteria, %d failure(s)%s\n", REC, nrow, NFAIL, DRAFT ? " (draft: evidence only)" : ""
   exit (NFAIL > 0) ? 1 : 0
 }'
-A_RECORD="$RECORD" A_ROOT="$ROOT" A_DRAFT="$DRAFT" A_ACCEPTORS="$ACCEPTORS" A_TODAY="$(date +%Y-%m-%d)" \
+A_RECORD="$RECORD" A_ROOT="$ROOT" A_DRAFT="$DRAFT" A_ACCEPTORS="$ACCEPTORS" A_TODAY="${ASCENT_TODAY:-$(date +%Y-%m-%d)}" \
   LC_ALL=C awk "$PROG"

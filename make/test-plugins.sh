@@ -437,7 +437,7 @@ for p in $PLUGINS; do
     else
       # awk reads to the end: grep | head would die of SIGPIPE on long output, and
       # under set -e and pipefail this assignment would end the gate before T11 printed
-      problems="$problems $tn failed: $(awk '/^FAIL/ { if (++n <= 3) print }' "$WORK/t11.out" | cut -c1-100 | tr '\n' ';')"
+      problems="$problems $tn failed: $(awk '/^FAIL/ { if (++n <= 3) print }' "$WORK/t11.out" | cut -c1-400 | tr '\n' ';')"
       [ "$FAST" = 1 ] && break  # T11 has failed; the remaining tests cannot change that
     fi
   done

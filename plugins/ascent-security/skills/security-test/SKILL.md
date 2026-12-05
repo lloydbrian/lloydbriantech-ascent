@@ -11,7 +11,7 @@ description: >-
   then rates the results and the reports (SEC-L9, SEC-L10) and the red-team
   results (SEC-R1–R3).
   Never sends a request to anything but the test fixture on 127.0.0.1.
-version: 0.6.0
+version: 0.6.1
 allowed-tools: Read, Grep, Glob, Bash(git ls-files:*), Bash(git log:*)
 ---
 

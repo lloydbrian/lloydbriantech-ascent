@@ -393,5 +393,14 @@ RC=0; bash "$G20/make/mutant-order.sh" write "$G20/times6" > "$WORK/g20.out" 2>&
 if [ "$RC" -eq 2 ] && cmp -s "$G20/before" "$G20/make/mutant-order.tsv" && [ "$(ls "$G20/make" | grep -c 'mutant-order\.tsv\.')" -eq 0 ]; then ok
 else bad "G20 write with a six-column times file changed the order file or left a temp file (rc $RC): $(ls "$G20/make" | tr '\n' ' ')"; fi
 
+# --- G21 a failing test's FAIL line is kept to 400 characters in the T11 message, so a
+# long path and its reason both reach the CI log
+fixture g21
+long=$(printf 'x%.0s' $(seq 1 280)); over=$(printf 'y%.0s' $(seq 1 200))
+testfile test-a "# exercises x.sh
+echo 'FAIL  ${long} KEPT-TO-HERE ${over} CUT-FROM-HERE'; echo 'test-a: 0/1 PASS'; exit 1"
+gate full
+if t11 | grep -q 'KEPT-TO-HERE' && ! t11 | grep -q 'CUT-FROM-HERE'; then ok; else bad "G21 the FAIL line was not kept to 400 characters: $(t11 | cut -c1-160)"; fi
+
 printf "test-gate-fast: %s/%s PASS\n" "$PASS" "$((PASS + FAIL))"
 [ "$FAIL" -eq 0 ]

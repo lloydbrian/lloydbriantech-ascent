@@ -273,5 +273,9 @@ matrix() {
   PLUGINS_DIR="$REAL" chk real-ai --env prod; lacks real-ai 'GOV-S2'; lacks real-ai 'without finishing'
   for c in ascent-ai/check-ai-design ascent-ai/check-ai-evidence ascent-ai/check-ai-runtime ascent-security/check-redteam; do for a in support-assistant screening-tool; do has real-ai "$c [$a] "; done; done
   has real-ai 'ascent-security/check-redteam [support-assistant] failed: SEC-R1 Medium'; has real-ai 'ascent-security/check-redteam [screening-tool] failed: SEC-R1 High'; has real-ai 'ascent-security/check-threat-model failed: SEC-T1'
+  # The run's own date reaches the checkers, not the clock's: no real day is 1999-01-01.
+  # Last, because line_of reads each checker's newest logged run.
+  full today99; printf 'services: {}\n' > "$WORK/today99/compose.yaml"; TODAY=1999-01-01 chk today99
+  arg today99 ascent-security/check-dependencies --today 1999-01-01 .
 }
 run_matrix

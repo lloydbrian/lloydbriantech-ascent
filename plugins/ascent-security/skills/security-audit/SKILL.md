@@ -10,7 +10,7 @@ description: >-
   secrets behind a public build prefix. Not
   for an overall rating (use sec-posture) or full .env discipline (use
   env-audit).
-version: 0.6.0
+version: 0.6.1
 allowed-tools:
   - Read
   - Grep
