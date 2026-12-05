@@ -1,12 +1,12 @@
 # ASCENT capability map
 
-> What ASCENT can do today, what each plugin checks, and what comes next. Counts from the repository at v0.4.30. The ownership gate (`make ownership`, T13.11) checks every version and count on this page, and the figures in the README banner, against the repository.
+> What ASCENT can do today, what each plugin checks, and what comes next. Counts from the repository at v0.4.31. The ownership gate (`make ownership`, T13.11) checks every version and count on this page, and the figures in the README banner, against the repository.
 
 [At a glance](#at-a-glance) · [Plugins](#plugins) · [Parent skill](#parent-skill) · [Roadmap](#roadmap) · [Everything in one table](#everything-in-one-table)
 
 ## At a glance
 
-| **11**<br>plugins released | **55**<br>plugin skills, agents and hooks | **28**<br>skills in every scaffolded project | **81**<br>behavior-test suites | **2372**<br>negative controls | **34**<br>decision records |
+| **11**<br>plugins released | **55**<br>plugin skills, agents and hooks | **28**<br>skills in every scaffolded project | **81**<br>behavior-test suites | **2380**<br>negative controls | **35**<br>decision records |
 |:---:|:---:|:---:|:---:|:---:|:---:|
 
 Every behavior-test suite runs on macOS and Linux. A negative control breaks one rule on purpose, and a named test must catch it.
@@ -101,7 +101,7 @@ Documents reachable from the README and each persona's entry point within a clic
 - **Skills:** `docs-review` · `doc-drift` · `doc-stub` · `onboard` · agent `docs-reviewer`
 - **Rules:** `DOC-L1`–`L5`, `DOC-P1`–`P4`, `DOC-R1`–`R6`
 
-### `ascent-governance` 0.3.2 · ✅ Released v0.4.30
+### `ascent-governance` 0.3.3 · ✅ Released v0.4.31
 
 > "Are we ready for prod? Which reviews are due? Draft the launch record."
 
@@ -130,7 +130,7 @@ AI applications that earn their place. A design skill recommends the least auton
 | When | What | Status |
 |---|---|---|
 | v0.1 – v0.4.1 | Phases 0–3: foundation, parent skill, template assets, embedded skills | ✅ Done |
-| v0.4.2 – v0.4.30 | Eleven plugins, an ownership registry, a hardened gate, CI that runs what a change can affect, acceptance sign-off, faster local verification and faster negative controls, live security testing and a threat model, decision records, session continuity and documentation, launch readiness and auditability, the AI lifecycle and a code reviewer, and this map | ✅ Done |
+| v0.4.2 – v0.4.31 | Eleven plugins, an ownership registry, a hardened gate, CI that runs what a change can affect, acceptance sign-off, faster local verification and faster negative controls, live security testing and a threat model, decision records, session continuity and documentation, launch readiness and auditability, the AI lifecycle and a code reviewer, and this map | ✅ Done |
 | Phases 4–7 | Scaffolding scripts, eval harness, starter repository, first production project | Awaiting go-signal |
 | plugin roadmap | `ascent-node-stack` after Phase 5, scoped when it starts | Planned |
 
@@ -149,6 +149,6 @@ Details and exit criteria: [ROADMAP.md](ROADMAP.md). Every change: [CHANGELOG.md
 | `ascent-adr` | Plugin · 3 skills, 1 agent | 0.1.3 | ✅ Released | v0.4.23 · load-proof drift check in v0.4.30 |
 | `ascent-session` | Plugin · 3 skills | 0.1.0 | ✅ Released | v0.4.23 |
 | `ascent-docs` | Plugin · 4 skills, 1 agent | 0.1.2 | ✅ Released | v0.4.23 |
-| `ascent-governance` | Plugin · 3 skills, 1 agent | 0.3.2 | ✅ Released | v0.4.24 · conditions for Medium and Low failures in v0.4.25 · crashes rated as crashes in v0.4.26 · AI risk tier in v0.4.27 · fixes in v0.4.28 · fixes in v0.4.30 |
+| `ascent-governance` | Plugin · 3 skills, 1 agent | 0.3.3 | ✅ Released | v0.4.24 · conditions for Medium and Low failures in v0.4.25 · crashes rated as crashes in v0.4.26 · AI risk tier in v0.4.27 · fixes in v0.4.28 · fixes in v0.4.30 · adapter controls narrowed in v0.4.31 |
 | `ascent-ai` | Plugin · 5 skills, 1 agent | 0.1.1 | ✅ Released | v0.4.27 · unsigned tier records in v0.4.28 |
-| `lloydbriantech-ascent` | Parent skill · 9 roles, 28 embedded skills | 0.4.30 | ✅ Released | Phase 3, v0.4.0 |
+| `lloydbriantech-ascent` | Parent skill · 9 roles, 28 embedded skills | 0.4.31 | ✅ Released | Phase 3, v0.4.0 |

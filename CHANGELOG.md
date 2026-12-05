@@ -28,6 +28,22 @@ See [`docs/framework/ROADMAP.md`](docs/framework/ROADMAP.md) for the full roadma
 
 ---
 
+## [0.4.31] — 2026-12-04
+
+**The adapters control group, split and scoped to what a change can break.** `ascent-governance` 0.3.3 ([ADR-035](docs/framework/DECISIONS/ADR-035-adapter-controls-scoped-to-the-checker-they-break.md)). The macOS full-mode job for `ascent-governance-adapters` hit its 150-minute limit on 2026-11-27. The group is now three, a control that breaks one checker's adapter runs only that checker's tests in fast mode, and a pull request runs the adapter controls of the plugins it changes. The release workflow takes `softprops/action-gh-release` 3.0.4 (Dependabot PR #83). No new rule or contract key.
+
+### Changed
+
+- Negative controls: `ascent-governance-adapters` becomes `-adapters-1`, `-2` and `-3`, 20 controls each. In fast mode each took 333–364 seconds on a Mac, against 794 for the old group
+- 25 controls carry `ADAPTS=<plugin>/<checker>`: 17 in the adapters groups and 8 in `ascent-governance-ai-2` and `-ai-3`. In fast mode such a control runs only that checker's part of `test-adapters.sh` (`ASCENT_ADAPTER_ONLY`); full-mode reruns stay whole (ADR-029 decision 4). The fast baseline also runs `test-adapters.sh` narrowed to each tied checker on the unmodified copy, so a check that fails only when narrowed fails the baseline instead of counting as a kill. The harness refuses, with exit 2, an `ADAPTS` that names no checker in `adapters.tsv` and an `ADAPTS` set in the environment; `make/test-plugins.sh` refuses `ASCENT_ADAPTER_ONLY` outside fast mode, so a caller's value never narrows a gate
+- `make/test-mutants.sh --list` prints a 9th field, the `ADAPTS` plugin or `-`. `make/gate-scope.sh` selects those controls when their plugin changes: a change to `plugins/ascent-ux/` now runs P1324, and one to `plugins/ascent-docs/` P1325, P1326, P1333 and P1706. A change to `plugins/ascent-governance/` still runs the three adapters groups whole
+- `ascent-governance` 0.3.3: `test-adapters.sh` reads `ASCENT_ADAPTER_ONLY` and refuses a checker that is not in the table; the README lists the adapters and AI control groups
+- `.github/workflows/release.yml`: `softprops/action-gh-release` 3.0.3 → 3.0.4, pinned by SHA (`8a0cd65`). 3.0.4 updates dependencies only, and its `action.yml` is unchanged
+- `make/mutant-order.tsv`: rows for the v0.4.29–v0.4.31 controls, from this release's final fast run
+- Controls P2291–P2298
+
+---
+
 ## [0.4.30] — 2026-12-03
 
 **CI reliability and the four v0.4.28 minors.** `ascent-adr` 0.1.3, `ascent-delivery` 0.3.3, `ascent-governance` 0.3.2 and `ascent-security` 0.6.1. No new rule, contract key or dependency.

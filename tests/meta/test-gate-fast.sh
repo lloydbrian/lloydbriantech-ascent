@@ -18,7 +18,8 @@
 # --baselines launches one test-suite baseline: in fast mode the fast-mode
 # baseline runs the behavior tests, and P00-baseline the other checks only; and
 # that the harness refuses MUTANT_FULL and MUTANT_FAULT outside its own group
-# (ADR-029, ADR-030).
+# (ADR-029, ADR-030); and that a control's ADAPTS= reaches test-adapters as
+# ASCENT_ADAPTER_ONLY in fast mode only, narrowing it to that checker (v0.4.31).
 #
 # Usage: test-gate-fast.sh [GATE]   (defaults to make/test-plugins.sh)
 # Prints "test-gate-fast: N/N PASS" last (make/test-plugins.sh T14). A failing case
@@ -401,6 +402,92 @@ testfile test-a "# exercises x.sh
 echo 'FAIL  ${long} KEPT-TO-HERE ${over} CUT-FROM-HERE'; echo 'test-a: 0/1 PASS'; exit 1"
 gate full
 if t11 | grep -q 'KEPT-TO-HERE' && ! t11 | grep -q 'CUT-FROM-HERE'; then ok; else bad "G21 the FAIL line was not kept to 400 characters: $(t11 | cut -c1-160)"; fi
+
+# --- G22 ASCENT_ADAPTER_ONLY narrows test-adapters to one checker: on a copy of the
+# governance tests and every plugin, the ux run still fails when the ux flow row is
+# gone (P1324's edit), passes when only the env row is gone (P1319's edit, another
+# checker's), says it is narrowed, and an unknown checker fails without a pass count
+ROOT="$(cd "$(dirname "$GATE")/.." && pwd)"
+G22="$WORK/g22"; mkdir -p "$G22/tests/plugins"
+(cd "$ROOT" && tar -cf - plugins tests/plugins/ascent-governance) | (cd "$G22" && tar -xf -)
+ADT="$G22/plugins/ascent-governance/scripts/lib/adapters.tsv"; cp "$ADT" "$WORK/g22.tsv"
+narrow() {  # CHECKER — test-adapters narrowed to it, on the copy; sets RC and OUT
+  RC=0; OUT=$(ASCENT_ADAPTER_ONLY="$1" bash "$G22/tests/plugins/ascent-governance/test-adapters.sh" 2>&1 </dev/null) || RC=$?
+}
+UX=ascent-ux/check-flow-integrity
+sed '/^ascent-ux\/check-flow-integrity[[:space:]]--flow[[:space:]]/d' "$WORK/g22.tsv" > "$ADT"; narrow "$UX"
+if [ "$RC" -ne 0 ] && printf '%s\n' "$OUT" | grep -q "^FAIL .*$UX"; then ok; else bad "G22 the ux-narrowed run did not fail without the ux --flow row (rc $RC): $(printf '%s\n' "$OUT" | tail -2 | tr '\n' ';')"; fi
+sed '/^ascent-security\/check-env[[:space:]]--no-git[[:space:]]/d' "$WORK/g22.tsv" > "$ADT"; narrow "$UX"
+if [ "$RC" -eq 0 ] && printf '%s\n' "$OUT" | grep -q "^test-adapters: narrowed to $UX (ASCENT_ADAPTER_ONLY)$" && printf '%s\n' "$OUT" | tail -1 | grep -q '^test-adapters: [0-9]*/[0-9]* PASS'; then ok
+else bad "G22 the ux-narrowed run did not pass with only another checker's row gone, or did not say it was narrowed (rc $RC): $(printf '%s\n' "$OUT" | grep -E '^FAIL|^test-adapters' | head -3 | tr '\n' ';')"; fi
+cp "$WORK/g22.tsv" "$ADT"; narrow ascent-nope/check-nothing
+if [ "$RC" -ne 0 ] && printf '%s\n' "$OUT" | grep -q '^test-adapters: ASCENT_ADAPTER_ONLY=ascent-nope/check-nothing is no checker in ' && printf '%s\n' "$OUT" | tail -1 | grep -q '^test-adapters: 0/1 PASS'; then ok
+else bad "G22 an unknown checker did not fail (rc $RC): $(printf '%s\n' "$OUT" | tail -2 | tr '\n' ';')"; fi
+
+# --- G24 ASCENT_ADAPTER_ONLY outside fast mode is refused before any check runs: in a
+# plain gate it would pass a run that checked one checker's slice of test-adapters
+RC=0; OUT=$(env ASCENT_ADAPTER_ONLY="$UX" ASCENT_T11_FAST= ASCENT_ONLY=T1 bash "$GATE" "$ROOT" 2>&1 </dev/null) || RC=$?
+if [ "$RC" -eq 2 ] && printf '%s\n' "$OUT" | grep -q '^test-plugins: ASCENT_ADAPTER_ONLY is set outside fast mode' && ! printf '%s\n' "$OUT" | grep -q '^PASS'; then ok
+else bad "G24 ASCENT_ADAPTER_ONLY outside fast mode was not refused (rc $RC): $(printf '%s\n' "$OUT" | head -2 | tr '\n' ';')"; fi
+
+# --- G23 the harness passes a control's ADAPTS= to the gate as ASCENT_ADAPTER_ONLY in
+# fast mode only: a copy of the harness with two controls, one tied to a checker, and a
+# stand-in gate that logs what it was given. Fast mode gives the tied control its
+# checker and every other run nothing, even with ASCENT_ADAPTER_ONLY in the caller's
+# environment; full mode never gives it. An ADAPTS= that names no checker, or one in
+# the environment, stops the run before any control. In fast mode the fast baseline
+# also runs test-adapters narrowed to each tied checker on the unmodified copy, so a
+# check that fails only when narrowed is a CONTROL FAIL, never a kill.
+G23="$WORK/g23"; mkdir -p "$G23/make" "$G23/plugins/ascent-ux" "$G23/plugins/ascent-governance/scripts/lib"
+cp "$ROOT/plugins/ascent-governance/scripts/lib/adapters.tsv" "$G23/plugins/ascent-governance/scripts/lib/"
+echo '# ux' > "$G23/plugins/ascent-ux/README.md"
+cp "$ROOT/make/mutant-order.sh" "$ROOT/make/mutant-order.tsv" "$G23/make/"
+g23_harness() {  # ADAPTS-VALUE — the copy's harness, with the fixture group before ascent-security
+  awk -v a="$1" '/^mutant_group ascent-security$/ && !done { print "mutant_group fixture-adapts"
+    print "ADAPTS=" a " plugin_case P9001-fx-tied T11 plugins/ascent-ux/README.md '\''1s/$/ MUTATED/'\''"
+    print "plugin_case P9002-fx-whole T11 plugins/ascent-ux/README.md '\''1s/$/ MUTATED/'\''"; done = 1 } { print }' \
+    "$(dirname "$GATE")/test-mutants.sh" > "$G23/make/test-mutants.sh"
+}
+cat > "$G23/make/test-plugins.sh" <<'STUB'
+#!/usr/bin/env bash
+m=$(grep -c MUTATED "$1/plugins/ascent-ux/README.md")
+printf '%s|%s|%s\n' "${ASCENT_T11_FAST:-0}" "${ASCENT_ADAPTER_ONLY-unset}" "$m" >> "$G23_LOG"
+if [ "$m" -gt 0 ]; then echo "FAIL  test-plugins: T11 the stand-in gate saw the edit"; echo "test-plugins: 0/1 PASS"; exit 1; fi
+echo "test-plugins: 1/1 PASS"
+STUB
+mkdir -p "$G23/tests/plugins/ascent-governance"
+cat > "$G23/tests/plugins/ascent-governance/test-adapters.sh" <<'STUB'
+#!/usr/bin/env bash
+# the stand-in test-adapters: logs the narrowing, fails when G23_NARROW_FAIL is set
+printf 'N|%s\n' "${ASCENT_ADAPTER_ONLY-unset}" >> "$G23_LOG"
+if [ -n "${G23_NARROW_FAIL:-}" ]; then echo "FAIL  narrowed: a check that fails only when narrowed"; echo "test-adapters: 0/1 PASS"; exit 1; fi
+echo "test-adapters: 1/1 PASS"
+STUB
+g23_run() {  # MODE — the fixture group; sets RC, the log in $WORK/g23-MODE.log
+  : > "$WORK/g23-$1.log"; RC=0
+  env G23_LOG="$WORK/g23-$1.log" ASCENT_ADAPTER_ONLY=leaked ASCENT_MUTANT_GROUP=fixture-adapts ASCENT_MUTANT_MODE="$1" ASCENT_MUTANT_IDS= \
+    ASCENT_MUTANT_CACHE= ASCENT_MUTANT_JOBS=2 ASCENT_MUTANT_PROGRESS=0 ASCENT_MUTANT_TIMES= MUTANT_FULL= MUTANT_FAULT= ADAPTS= \
+    bash "$G23/make/test-mutants.sh" > "$WORK/g23-$1.out" 2>&1 </dev/null || RC=$?
+}
+g23_harness "$UX"
+g23_run fast
+WANT="1|$UX|1;1||0;1||1;N|$UX"   # sorted: the tied control, the fast baseline, the other control, the narrowed baseline
+GOT=$(LC_ALL=C sort "$WORK/g23-fast.log" | tr '\n' ';' | sed 's/;$//')
+if [ "$RC" -eq 0 ] && [ "$GOT" = "$WANT" ]; then ok; else bad "G23 fast mode gave the gate (rc $RC) '$GOT', expected '$WANT': $(tail -1 "$WORK/g23-fast.out")"; fi
+g23_run full
+if [ "$RC" -eq 0 ] && [ -s "$WORK/g23-full.log" ] && ! grep -v '^0||' "$WORK/g23-full.log" >/dev/null; then ok
+else bad "G23 full mode gave the gate a checker, or did not run (rc $RC): $(tr '\n' ';' < "$WORK/g23-full.log")"; fi
+G23_NARROW_FAIL=1; export G23_NARROW_FAIL; g23_run fast; unset G23_NARROW_FAIL
+if [ "$RC" -ne 0 ] && grep -q "^  CONTROL FAIL P00-fast-baseline  *unmodified copy fails test-adapters narrowed to $UX" "$WORK/g23-fast.out"; then ok
+else bad "G23 a check that fails only when narrowed was not a CONTROL FAIL (rc $RC): $(grep -m2 -E 'CONTROL|killed|^test-mutants' "$WORK/g23-fast.out" | tr '\n' ';')"; fi
+g23_harness ascent-ux/check-flow-integrty
+g23_run fast
+if [ "$RC" -eq 2 ] && [ ! -s "$WORK/g23-fast.log" ] && grep -q '^test-mutants: ADAPTS=ascent-ux/check-flow-integrty on P9001-fx-tied is no checker in plugins/ascent-governance/scripts/lib/adapters.tsv$' "$WORK/g23-fast.out"; then ok
+else bad "G23 an ADAPTS= that names no checker did not stop the run (rc $RC): $(head -2 "$WORK/g23-fast.out" | tr '\n' ';')"; fi
+g23_harness "$UX"
+RC=0; env ADAPTS="$UX" ASCENT_MUTANT_GROUP=fixture-adapts MUTANT_FULL= MUTANT_FAULT= bash "$G23/make/test-mutants.sh" --list > "$WORK/g23-env.out" 2>&1 </dev/null || RC=$?
+if [ "$RC" -eq 2 ] && grep -q '^test-mutants: ADAPTS is set in the environment; only a control.s own line may set it$' "$WORK/g23-env.out"; then ok
+else bad "G23 ADAPTS in the environment was not refused (rc $RC): $(head -2 "$WORK/g23-env.out" | tr '\n' ';')"; fi
 
 printf "test-gate-fast: %s/%s PASS\n" "$PASS" "$((PASS + FAIL))"
 [ "$FAIL" -eq 0 ]
