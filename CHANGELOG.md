@@ -28,6 +28,26 @@ See [`docs/framework/ROADMAP.md`](docs/framework/ROADMAP.md) for the full roadma
 
 ---
 
+## [0.4.30] — 2026-12-03
+
+**CI reliability and the four v0.4.28 minors.** `ascent-adr` 0.1.3, `ascent-delivery` 0.3.3, `ascent-governance` 0.3.2 and `ascent-security` 0.6.1. No new rule, contract key or dependency.
+
+### Fixed
+
+- `ascent-adr` `check-decision-drift.sh`: past 64 KiB of `DEC-C1` matches, the 20-match cap (`| head -20`) left `printf` writing to a closed pipe, and under `set -e` and `pipefail` the checker died with exit 141 before its summary; it now caps with `awk 'NR <= 20'`. The ADR list is read through a here-string instead of a process substitution, so the checker no longer depends on `/dev/fd` or a named pipe; it still forks for a command substitution, so a fork failure under load would still end it. `check-adrs.sh` drops its `| head -1` the same way. A run of the test 300 times in a pinned `ubuntu:26.04` container with every CPU busy did not reproduce the CI failure, before or after; its CI cause stays unconfirmed
+- The decision-drift test prints the checker's first three stderr lines when a case fails, and checks that no `ascent-adr` script uses a process substitution or `| head`; `make test-plugins` keeps 400 characters of each failing line (was 100)
+- The control that passes the clock's date to the adapters (P1352) survived on 2026-12-02, the fixture's own date: `test-adapters.sh` now runs once with `TODAY=1999-01-01` and checks the checkers receive it
+- `ascent-delivery` `check-acceptance.sh` reads `ASCENT_TODAY` when it is set; its test pins it, so "after today" no longer breaks on 2028-02-29, and an `ASCENT_TODAY` that is not a real date (`2026-12-3`, `today`) is bad input, exit 2, where a string comparison would have passed a future sign-off. Release use is unchanged
+- The operator-boundary hook (`ascent-delivery`) blocks `hatch publish` and `pdm publish`, and `publish` after a runner's own options (`uv --directory x`, `uv --allow-insecure-host h`, `poetry -C x`, `hatch -e dev`, `pdm -c x`): one list per runner serves both `run` and `publish`, so `pdm -p x run git push` is now seen through too; `hatch run`'s matrix selectors (`+py=3.12`, `-py=3.12`) are skipped, so `hatch run +py=3.12 git push` is blocked
+
+### Changed
+
+- `ascent-governance` `check-audit.sh`: GOV-S1's path test is one function, `outside_repo()`, used where a rejected tier-record folder is kept from the checkers and from the record reader; the contract check's awk names it. The test runs six path forms through all three places
+- `ascent-security` `redteam.awk`: `tier_of`'s parameter is `path`, no longer shadowing the global `file` that SEC-R1 reports
+- Controls P2270–P2290; P1042, P1056, P2181, P2183, P2190, P2283, P292 and P995 re-anchored
+
+---
+
 ## [0.4.29] — 2026-12-03
 
 **App-security standards, trimmed to cheap deterministic checks.** On 2026-12-02 the operator had ASCENT audited against 20 common app-security standards and approved a trimmed scope ([ADR-034](docs/framework/DECISIONS/ADR-034-app-security-standards-trimmed-to-cheap-deterministic-checks.md)). Seven get a check, four are cut down, five become prompts or later work, and none adds a dependency: databases, volumes and file systems encrypted at rest (`OPS-S11`); reads that need sign-in, the https redirect and session-cookie flags in the live checks (`SEC-L11`–`L13`), with login bursts under `SEC-L8`; and, in security-audit, credentials in git history or behind a public build prefix, weak password storage, raw HTML sinks and SQL built from strings.

@@ -126,6 +126,14 @@ matrix() {
   if grep -q -- '--tier-record' "$WORK/log"; then bad "s1-ai: a checker was given --tier-record: $(grep -- '--tier-record' "$WORK/log" | head -1)"; else ok; fi
   stubs; mk s1-up ai-tier-good; edit s1-up "$CON" "$(subst 'ai_tier_dir: docs/governance/ai-tier/' 'ai_tier_dir: ../tiers/')"; chk s1-up --env beta
   expect_only s1-up GOV-S1 High
+  # every form of a path outside the repository, through all three places that test it: GOV-S1
+  # reports it, no checker gets --tier-record, and no tier record is read
+  for v in /x .. ../x x/.. x/../y ./../x; do
+    stubs; mk s1-form ai-tier-good; edit s1-form "$CON" "$(subst 'ai_tier_dir: docs/governance/ai-tier/' "ai_tier_dir: $v")"
+    edit s1-form "$CON" "$(subst 'ascent-docs/check-docs]' 'ascent-docs/check-docs, ascent-ai/check-ai-design]')"; chk s1-form --env beta
+    expect_only "s1-form $v" GOV-S1 High; has "s1-form $v" "governance.ai_tier_dir is '$v'; it is a path inside the repository"
+    if grep -q -- '--tier-record' "$WORK/log"; then bad "s1-form $v: a checker was given --tier-record"; else ok; fi
+  done
   # a custom folder
   stubs; mk dir ai-tier-good; mkdir -p "$WORK/dir/records/tiers"; mv "$WORK/dir/$REC" "$WORK/dir/records/tiers/"
   edit dir "$CON" "$(subst 'ai_tier_dir: docs/governance/ai-tier/' 'ai_tier_dir: records/tiers')"; chk dir --env beta; expect_pass dir

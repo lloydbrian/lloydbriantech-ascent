@@ -17,11 +17,12 @@ function scale(base, tier, fixed,   r) {
   r -= (3 - tier)
   return sev_name(r)
 }
-function tier_of(file,   line, on, n, P, k, v, t, HAS, F, nf, i, rc, read) {
+# path: the tier record. Not named file, the global that holds the results file SEC-R1 reports.
+function tier_of(path,   line, on, n, P, k, v, t, HAS, F, nf, i, rc, read) {
   t = 3; TIERWHY = ""
-  if (file == "") return t
+  if (path == "") return t
   on = 0; read = 0
-  while ((rc = (getline line < file)) > 0) {
+  while ((rc = (getline line < path)) > 0) {
     read = 1; line = strip_cr(line)
     if (index(line, "<!-- ai-tier:start -->")) { on = 1; continue }
     if (index(line, "<!-- ai-tier:end -->")) { on = 0; continue }
@@ -31,13 +32,13 @@ function tier_of(file,   line, on, n, P, k, v, t, HAS, F, nf, i, rc, read) {
     k = P[2]; gsub(/[ \t`]/, "", k); k = tolower(k); v = P[3]; gsub(/[ \t`]/, "", v)
     HAS[k] = v   # the last row of a field counts, as ascent-governance reads the record
   }
-  close(file)
-  if (rc < 0 && !read) { TIERWHY = file " cannot be read"; return 3 }
+  close(path)
+  if (rc < 0 && !read) { TIERWHY = path " cannot be read"; return 3 }
   nf = split("application tier audience actions decisions_about_people personal_data decided_by decided_on review_by", F, " ")
-  for (i = 1; i <= nf; i++) if (!(F[i] in HAS)) { TIERWHY = file " has no " F[i] " row"; return 3 }
+  for (i = 1; i <= nf; i++) if (!(F[i] in HAS)) { TIERWHY = path " has no " F[i] " row"; return 3 }
   v = HAS["decided_by"]
-  if (v == "" || v ~ /^_+$/ || index(v, "#guess")) { TIERWHY = file " is not signed: decided_by is empty"; return 3 }
-  if (!tier_date(HAS["decided_on"])) { TIERWHY = file " is not signed: decided_on is not a real date"; return 3 }
+  if (v == "" || v ~ /^_+$/ || index(v, "#guess")) { TIERWHY = path " is not signed: decided_by is empty"; return 3 }
+  if (!tier_date(HAS["decided_on"])) { TIERWHY = path " is not signed: decided_on is not a real date"; return 3 }
   v = HAS["tier"]
   if (v == "1" || v == "2" || v == "3") t = v + 0
   return t

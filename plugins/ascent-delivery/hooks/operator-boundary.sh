@@ -18,7 +18,8 @@
 # `script -c`, `trap '…'`, `parallel` — after stripping prefixes and wrappers
 # (VAR=x, env, sudo, command, exec, time, nohup, nice, ionice, stdbuf, setsid,
 # flock, timeout, watch, xargs, coproc, npx/npm x/pnpm dlx/yarn dlx/bunx/uvx,
-# uv/poetry/pdm/pipenv/hatch [options] run, uv tool run, hatch env run, python -m) and
+# uv/poetry/pdm/pipenv/hatch [options] run, uv tool run, hatch env run [env:]command,
+# hatch run's +/- matrix selectors, python -m) and
 # redirects. Quoted text and quoted heredoc bodies are data:
 # `git commit -m "push later"` is a commit, and `cat > f <<'EOF' … EOF` writes
 # a file. Commands over 512 KB are blocked without parsing.
@@ -45,7 +46,7 @@
 #     serverless deploy, vercel --prod, netlify deploy --prod, firebase|fly|
 #     wrangler [pages] deploy, gcloud … deploy, gcloud storage/gsutil to gs://,
 #     az … deploy, pulumi up, terragrunt apply, helmfile apply|sync, cargo/uv/
-#     poetry publish, twine upload, gem push, mvn deploy, gradle publish,
+#     poetry/hatch/pdm publish (after the runner's own options), twine upload, gem push, mvn deploy, gradle publish,
 #     changeset publish, semantic-release). Dry runs are blocked too, by design.
 #   paid compute — commands that start paid model or GPU work: aws sagemaker
 #     create-training-job|create-hyper-parameter-tuning-job|create-processing-job|
@@ -355,6 +356,13 @@ function take_c(k, re,    j) {
 }
 # strip(k): skip prefixes and wrappers; returns the index of the command word,
 # 0 if there is none or the real command was queued (bash -c, su -c, trap …)
+# the global options of each project runner that take a value (two words), before its
+# subcommand: the one list strip() skips before run and deploy_rule() skips before publish
+function runner_opts(w) {
+  return (w == "uv") ? " --directory --project --cache-dir --config-file --color --python-preference --allow-insecure-host " : \
+         (w == "poetry") ? " -C --directory -P --project " : (w == "pdm") ? " -c --config -p --project " : \
+         (w == "pipenv") ? " --python " : (w == "hatch") ? " -e --env -p --project --data-dir --cache-dir --config " : ""
+}
 function strip(k,    w, g, j, ro, tl) {
   for (g = 0; g < 32 && k <= SN; g++) {
     w = SW[k]
@@ -405,9 +413,7 @@ function strip(k,    w, g, j, ro, tl) {
     # and pipenv [options] run, hatch [options] run|env run [env:]command; the runner's own
     # options and run's options are skipped (those that take a value, two words)
     if (has(" uv poetry pdm pipenv hatch ", w)) {
-      ro = (w == "uv") ? " --directory --project --cache-dir --config-file --color --python-preference --allow-insecure-host " : \
-          (w == "poetry") ? " -C --directory -P --project " : (w == "pdm") ? " -c --config " : (w == "pipenv") ? " --python " : \
-          " -e --env -p --project --data-dir --cache-dir --config "
+      ro = runner_opts(w)
       j = k + 1
       while (j <= SN && SW[j] ~ /^-/ && SW[j] != "--") { if (has(ro, SW[j])) j += 2; else j++ }
       if (SW[j] == "run") j++
@@ -415,7 +421,8 @@ function strip(k,    w, g, j, ro, tl) {
       else break
       tl = (w == "uv" && SW[j - 2] == "tool")
       k = j
-      while (k <= SN && SW[k] ~ /^-/ && SW[k] != "--") {
+      # run's options; hatch's matrix selectors (+py=3.12, -py=3.12) are one word each
+      while (k <= SN && (SW[k] ~ /^-/ || (w == "hatch" && SW[k] ~ /^\+/)) && SW[k] != "--") {
         if (SW[k] ~ /^--module=./) { SW[k] = substr(SW[k], 10); break }
         if (has(" --with --with-editable --with-requirements --python -p --project --directory --package --extra --no-extra --group --only-group --no-group --env-file --index --default-index --index-url -i --extra-index-url -f --find-links --config-file --cache-dir --from -C -P --venv --exclude-newer --resolution --prerelease --refresh-package --reinstall-package --upgrade-package --no-binary-package --no-build-package --index-strategy --keyring-provider --link-mode --python-platform --python-preference --allow-insecure-host --color --skip -e --env --include -x --exclude --filter ", SW[k])) k += 2; else k++
       }
@@ -800,7 +807,10 @@ function deploy_rule(b, k,    j) {
     if (b == "yarn" && POS[1] == "npm" && POS[2] == "publish") return dep("yarn npm publish")
     return ""
   }
-  if (b == "uv" || b == "poetry") { positionals(k, " --index --repository -r --username -u --password -p --token "); return (POS[1] == "publish") ? dep(b " publish") : "" }
+  # a runner's own options (runner_opts: uv --directory x, poetry -C x, hatch -e dev, pdm -c x) come before publish
+  if (b == "uv" || b == "poetry") { positionals(k, runner_opts(b) " --index --repository -r --username -u --password -p --token "); return (POS[1] == "publish") ? dep(b " publish") : "" }
+  if (b == "hatch") { positionals(k, runner_opts(b) " -r --repo -u --user -a --auth --ca-cert --client-cert --client-key "); return (POS[1] == "publish") ? dep("hatch publish") : "" }
+  if (b == "pdm") { positionals(k, runner_opts(b) " -r --repository -u --username -P --password --ca-certs "); return (POS[1] == "publish") ? dep("pdm publish") : "" }
   if (b == "gradle" || b == "gradlew") { positionals(k, " -p --project-dir -b --build-file -c --settings-file "); for (j = 1; j <= NP; j++) if (POS[j] ~ /(^|:)publish/ && POS[j] !~ /ToMavenLocal$/) return dep(b " " POS[j]); return "" }
   if (b == "changeset") { positionals(k, ""); return (POS[1] == "publish") ? dep("changeset publish") : "" }
   if (b == "semantic-release") return dep("semantic-release")

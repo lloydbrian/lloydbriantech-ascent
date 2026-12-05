@@ -76,7 +76,10 @@ DIR="${DIR%/}"
 # Each ADR's number and status class.
 STAT=""
 if [ -n "$DIR" ] && [ -d "$DIR" ]; then
-  ADRS=(); while IFS= read -r f; do ADRS+=("$f"); done < <(adrs_in "$DIR")
+  # A here-string, not a process substitution: no /dev/fd or named pipe. The command substitution
+  # still forks, so a fork failure under load would still end the checker; the CI cause is unconfirmed.
+  ALIST=$(adrs_in "$DIR")
+  ADRS=(); while IFS= read -r f; do if [ -n "$f" ]; then ADRS+=("$f"); fi; done <<< "$ALIST"
   set -- ${ADRS[@]+"${ADRS[@]}"}
   [ $# -gt 0 ] && STAT=$(awk -v MODE=list -f "$LIB/adr-common.awk" -f "$LIB/adr-tool.awk" "$@")
 fi
@@ -123,7 +126,8 @@ while [ "$i" -le "$NC" ]; do
     fi
     if [ -n "$HITS" ]; then
       total=$(printf '%s\n' "$HITS" | grep -c . || true)
-      shown=$(printf '%s\n' "$HITS" | head -20)
+      # awk reads to the end: head would leave printf writing to a closed pipe (SIGPIPE, exit 141) past 64 KiB
+      shown=$(printf '%s\n' "$HITS" | awk 'NR <= 20')
       while IFS= read -r h; do
         loc=$(printf '%s' "$h" | awk -F: '{ print $1 ":" $2 }'); txt=$(printf '%s' "$h" | cut -d: -f3- | sed 's/^[[:space:]]*//' | cut -c1-80)
         fail C1 Medium "$loc" "$id forbids /${CVAL[$i]}/: $txt"

@@ -123,7 +123,7 @@ if [ -z "$NOGIT" ] && [ -n "$FILES" ]; then
     case "$(LC_ALL=C awk -v MODE=status -f "$LIB/adr-common.awk" -f "$LIB/adr-tool.awk" "$f")" in accepted|superseded) ;; *) continue ;; esac
     git ls-files --error-unmatch -- "$f" >/dev/null 2>&1 || continue
     base=""
-    n=$(basename "$f" | sed 's/^[Aa][Dd][Rr]-//; s/[^0-9].*//; s/^0*//'); a=$(printf '%s' "$ACKN" | sed -n "s/^${n:-0}=//p" | head -1)
+    n=$(basename "$f" | sed 's/^[Aa][Dd][Rr]-//; s/[^0-9].*//; s/^0*//'); a=$(printf '%s' "$ACKN" | sed -n "s/^${n:-0}=//p" | awk 'NR == 1')
     if [ -n "$a" ]; then
       git show "$a:./$f" > "$T/v" 2>/dev/null || bad "--acknowledge ADR-${n:-0}=$a: $f is not in commit $a"
       ACKED="${ACKED:-}$f	$a

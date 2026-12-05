@@ -34,17 +34,19 @@ chk() {
   (cd "$WORK/$n" && PATH="$SHIM:$PATH" HOME="$WORK/home" GIT_CONFIG_NOSYSTEM=1 bash "$CHECK" "${a[@]}" "$@") >"$WORK/out" 2>"$WORK/err"; RC=$?
   OUT=$(cat "$WORK/out" "$WORK/err")
 }
+# The first three lines the checker wrote to stderr, in full: a crash under load names its cause there.
+stderr3() { awk 'NR <= 3' "$WORK/err" | tr '\n' ';'; }
 mk() { rm -rf "${WORK:?}/$1"; cp -R "$GOOD" "$WORK/$1"; }
 expect_only() {  # NAME CHECK [SEVERITY] — after chk
   nfail=$(printf '%s\n' "$OUT" | grep -c '^FAIL ' || true)
   nmine=$(printf '%s\n' "$OUT" | grep -c "^FAIL  $2 " || true)
-  if [ "$RC" -ne 1 ]; then bad "$1: expected exit 1, got $RC: $(printf '%s\n' "$OUT" | grep -E '^FAIL|check-decision' | head -3 | tr '\n' ';')"
+  if [ "$RC" -ne 1 ]; then bad "$1: expected exit 1, got $RC: $(printf '%s\n' "$OUT" | grep -E '^FAIL|check-decision' | head -3 | tr '\n' ';') stderr: $(stderr3)"
   elif [ "$nmine" -eq 0 ]; then bad "$1: $2 did not fail: $(printf '%s\n' "$OUT" | grep '^FAIL' | head -2 | tr '\n' ';')"
   elif [ "$nfail" -ne "$nmine" ]; then bad "$1: expected only $2 to fail, got: $(printf '%s\n' "$OUT" | grep '^FAIL' | cut -c1-110 | tr '\n' ';')"
   elif [ -n "${3:-}" ] && ! printf '%s\n' "$OUT" | grep -q "^FAIL  $2 *$3 "; then bad "$1: $2 should be $3: $(printf '%s\n' "$OUT" | grep "^FAIL  $2" | head -1)"
   else ok; fi
 }
-expect_pass() { if [ "$RC" -eq 0 ]; then ok; else bad "$1 should pass: exit $RC $(printf '%s\n' "$OUT" | grep -E '^FAIL|check-decision' | head -2 | tr '\n' ';')"; fi; }
+expect_pass() { if [ "$RC" -eq 0 ]; then ok; else bad "$1 should pass: exit $RC $(printf '%s\n' "$OUT" | grep -E '^FAIL|check-decision' | head -2 | tr '\n' ';') stderr: $(stderr3)"; fi; }
 expect_rc() { if [ "$RC" -eq "$2" ]; then ok; else bad "$1: expected exit $2, got $RC: $(printf '%s\n' "$OUT" | head -2 | tr '\n' ';')"; fi; }
 has() { if printf '%s\n' "$OUT" | grep -qF -- "$2"; then ok; else bad "$1: output lacks: $2"; fi; }
 lacks() { if printf '%s\n' "$OUT" | grep -qF -- "$2"; then bad "$1: output must not contain: $2"; else ok; fi; }
@@ -68,6 +70,12 @@ matrix() {
   mk c1-cap; awk 'BEGIN { for (i = 1; i <= 25; i++) print "const db" i " = mysql();" }' > "$WORK/c1-cap/src/store/many.js"; chk c1-cap; expect_only c1-cap DEC-C1 Medium
   count c1-cap '^FAIL  DEC-C1' 20
   has c1-cap '5 more match(es) of /mysql/ not listed'
+  # Over 64 KiB of matches: more than a pipe holds, so the 20-match cap must not end the
+  # checker with SIGPIPE before its summary
+  mk c1-big; awk 'BEGIN { for (i = 1; i <= 2000; i++) printf "const db%d = mysql(\"%s\");\n", i, "padding-padding-padding-padding-padding-padding-padding" }' > "$WORK/c1-big/src/store/big.js"
+  chk c1-big; expect_only c1-big DEC-C1 Medium
+  count c1-big '^FAIL  DEC-C1' 20
+  has c1-big '1980 more match(es) of /mysql/ not listed'
   mk c1-bin; printf 'mysql\000\001\002' > "$WORK/c1-bin/src/store/blob.bin"; chk c1-bin; expect_pass c1-bin
 
   # DEC-C2 — required paths
@@ -120,6 +128,14 @@ for AWKNAME in $AWKS; do
   if [ "$AWKNAME" != default ]; then ln -s "$(command -v "$AWKNAME")" "$SHIM/awk"; fi
   matrix
 done
+
+# Load-proof pipes in every ascent-adr script (v0.4.30): a process substitution needs /dev/fd
+# or a named pipe, and `| head` leaves the writer on a closed pipe; under set -e and pipefail
+# either can end a checker before its summary. Neither fails on an idle machine, so the source
+# is checked.
+AWKNAME=source
+risky=$(grep -nE '< <\(|\| *head( |$)' "$HERE"/../../../plugins/ascent-adr/scripts/*.sh "$HERE"/../../../plugins/ascent-adr/scripts/lib/*.sh 2>/dev/null | sed 's|.*/plugins/|plugins/|' || true)
+if [ -z "$risky" ]; then ok; else bad "ascent-adr scripts use a process substitution or | head: $(printf '%s\n' "$risky" | cut -c1-120 | tr '\n' ';')"; fi
 
 printf "test-check-decision-drift: %s/%s PASS (awk: %s)\n" "$PASS" "$((PASS + FAIL))" "$AWKS"
 [ "$FAIL" -eq 0 ]
