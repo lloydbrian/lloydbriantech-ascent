@@ -757,6 +757,8 @@ fi
 # a key file path), AWS's published example key and a placeholder value are not
 # findings; a 100 KB minified line still in the tree is skipped without an
 # error; a real secret removed beside them is still found
+# The long line is filled with "a", never "x": xxxx is a placeholder, and the
+# placeholder filter would hide a broken still-in-tree check (M98).
 cleanup
 git_init_main "$FIXTURES_DIR"
 mkdir -p "$FIXTURES_DIR/src"
@@ -770,7 +772,7 @@ git_commit_days_ago "$FIXTURES_DIR" 3 "clean start"
   printf 'const password = "changeme-please";\n'
 } > "$FIXTURES_DIR/src/refs.js"
 printf 'const client_secret = "r3alLeak9xQ";\n' > "$FIXTURES_DIR/src/real.js"
-awk 'BEGIN { printf "var a=\""; for (i = 0; i < 100000; i++) printf "x"; print "\";const api_key = \"minif1edLeak9x\";" }' > "$FIXTURES_DIR/src/bundle.min.js"
+awk 'BEGIN { printf "var a=\""; for (i = 0; i < 100000; i++) printf "a"; print "\";const api_key = \"minif1edLeak9x\";" }' > "$FIXTURES_DIR/src/bundle.min.js"
 git_commit_days_ago "$FIXTURES_DIR" 2 "add refs"
 rm -f "$FIXTURES_DIR/src/refs.js" "$FIXTURES_DIR/src/real.js"
 git_commit_days_ago "$FIXTURES_DIR" 1 "remove refs"
