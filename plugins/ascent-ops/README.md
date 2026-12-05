@@ -20,12 +20,12 @@ Start with `/ascent-ops:ops-review`, or ask "is this operable?". For an independ
 | Part | Kind | What it does |
 |---|---|---|
 | `ops-review` | skill, entry point | contract, operations map, six lenses, the four checks, maturity gaps; strong, moderate or weak |
-| `iac-config-check` | skill | IaC coverage and secure configuration: OPS-S1–S10, plus cfn-lint, checkov or trivy when the project already has them |
+| `iac-config-check` | skill | IaC coverage and secure configuration: OPS-S1–S11, plus cfn-lint, checkov or trivy when the project already has them |
 | `runbook-check` | skill | operator scripts (OPS-Z1–Z9), make targets and runbooks: pre-flight, post-flight, Expect and Stop if, rollback |
 | `ops-manuals` | skill, writes two files | creates or updates the two manuals with surgical edits, C4 diagrams and a dependency map; never commits |
 | `recovery-drill` | skill, writes new runbooks only | checks recovery paths and readiness exercises against the drill records (OPS-R1–R8, OPS-X1–X3); drafts missing drill runbooks; never runs a drill or writes a record |
 | `ops-reviewer` | agent, read-only | independent review; a delivery-loop review lens for infrastructure and operations changes |
-| `check-iac-config.sh` | script | OPS-S1–S10 on CloudFormation, Terraform/OpenTofu, Dockerfiles, Compose and ECS task definitions; never prints a value |
+| `check-iac-config.sh` | script | OPS-S1–S11 on CloudFormation, Terraform/OpenTofu, Dockerfiles, Compose and ECS task definitions; never prints a value |
 | `check-ops-scripts.sh` | script | OPS-Z1–Z9 on shell scripts, make targets, images, workflows and Terraform versions |
 | `check-ops-manuals.sh` | script | OPS-M1–M8: front matter, sections, diagram levels, services drawn, dependency map, staleness, symptom table, no credentials |
 | `check-drills.sh` | script | OPS-R1–R8 and OPS-X1–X3: runbooks for recovery paths, current passing records within rto and rpo, evidence, follow-ups, manual restore date, failover, alarm, readiness and dry-run exercises |
@@ -48,7 +48,7 @@ The defaults are `/-/health` (liveness), `/-/ready` (readiness) and, for a slow 
 | Item | Prototype | Standard | Enterprise (default) |
 |---|---|---|---|
 | Infrastructure as code | — | production in IaC; state remote and encrypted | every environment in IaC; a scheduled drift check; plans reviewed before apply |
-| Secure configuration | no literal secrets (OPS-S1) | secrets in a store, sensitive values marked (OPS-S1–S4, OPS-S8) | OPS-S1–S10: least privilege, rotation, per-environment configuration, configuration documented |
+| Secure configuration | no literal secrets (OPS-S1) | secrets in a store, sensitive values marked (OPS-S1–S4, OPS-S8) | OPS-S1–S11: least privilege, rotation, per-environment configuration, configuration documented |
 | Scripts and make | `make help` lists the targets | OPS-Z1–Z5: shebang, strict mode, `--help`, dry run, secrets with `read -rs` | OPS-Z1–Z9: guarded destructive commands, pinned versions, pre-flight and post-flight in every changing script |
 | Runbooks | a deploy runbook | deploy and rollback runbooks with pre-flight and post-flight sections | deploy, rollback and incident runbooks; every step has Expect and Stop if |
 | Health and SLOs | a liveness endpoint | liveness and readiness at the contract paths | startup where the start is slow; SLOs and alerts in the contract, each alert linked to a runbook |
@@ -65,7 +65,7 @@ The defaults are `/-/health` (liveness), `/-/ready` (readiness) and, for a slow 
 ## Tests
 
 `make test-plugins` runs `tests/plugins/ascent-ops/`, on every awk installed:
-- `test-check-iac-config.sh`: the good fixtures pass OPS-S1–S10; one broken copy per control fails that check and no other; values are never printed
+- `test-check-iac-config.sh`: the good fixtures pass OPS-S1–S11; one broken copy per control fails that check and no other; values are never printed
 - `test-check-ops-scripts.sh`: the good fixtures pass OPS-Z1–Z9; one broken copy per control; exemptions; the plugin's own scripts pass
 - `test-check-ops-manuals.sh`: the blueprint manuals pass OPS-M1–M8; staleness by date and through a fake git; N/A without IaC
 - `test-check-drills.sh`: the good fixtures pass OPS-R1–R5, OPS-R7, OPS-R8 and OPS-X1–X3 (OPS-R6 is N/A: no failed drill); one broken copy per rule fails that rule; maturity levels; durations; the blueprint's real drill; bad input exits 2

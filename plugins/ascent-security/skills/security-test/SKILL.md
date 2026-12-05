@@ -6,12 +6,12 @@ description: >-
   endpoints need sign-in?", "is the AI endpoint injectable or unlimited?",
   "rate our ZAP, nuclei or dalfox report", or before a first production
   deploy. Writes the runbook for live checks the operator runs against a
-  local or beta target (SEC-L1–L8), the scanner commands in pinned
+  local or beta target (SEC-L1–L8, SEC-L11–L13), the scanner commands in pinned
   containers, and, for an AI application, the garak or Promptfoo red team,
   then rates the results and the reports (SEC-L9, SEC-L10) and the red-team
   results (SEC-R1–R3).
   Never sends a request to anything but the test fixture on 127.0.0.1.
-version: 0.5.1
+version: 0.6.0
 allowed-tools: Read, Grep, Glob, Bash(git ls-files:*), Bash(git log:*)
 ---
 
@@ -20,7 +20,7 @@ allowed-tools: Read, Grep, Glob, Bash(git ls-files:*), Bash(git log:*)
 The live check of the `ascent-security` plugin. It answers what no file can: how does the running application answer a hostile request? The operator sends the requests; Claude writes the runbook and reads what came back.
 
 Shared sources:
-- [live-rules.md](../../references/live-rules.md): SEC-L1–L10, the probes, the results file and the endpoint list; SEC-R1–R3, the red-team results
+- [live-rules.md](../../references/live-rules.md): SEC-L1–L13, the probes, the results file and the endpoint list; SEC-R1–R3, the red-team results
 - [contract-template.yml](../../references/contract-template.yml): the `security:` section of `.ascent/contract.yml`
 - The `threat-model` skill: the entry points this check tests
 
@@ -28,9 +28,9 @@ Shared sources:
 
 - **The operator runs every request.** Claude never runs `run-live-checks.sh`, ZAP, nuclei or dalfox against a target, and never runs garak or `promptfoo redteam`: a red team calls a model, spends money and uses provider keys; the script refuses anything but loopback when it runs inside Claude Code. Claude writes the runbook, and reads the results file and reports the operator commits.
 - **Local or beta, never production by default.** A target named `prod` or `production`, or marked `prod: yes`, runs only when the contract says `allow_prod: yes`, and the runbook says so in a ⚠ line.
-- **Disposable data for writes, a budget for AI.** `--allow-writes` sends unauthenticated writes that change data if the endpoint fails to check them; use it only where the data can be thrown away. `--allow-ai` sends requests a model may answer and bill. Ask before putting either in the runbook.
+- **Disposable data for writes, a budget for AI.** `--allow-writes` sends unauthenticated writes that change data if the endpoint fails to check them; use it only where the data can be thrown away. `--allow-ai` sends requests a model may answer and bill. `--allow-login` sends 20 failed sign-in attempts to the first endpoint flagged `login`, which may lock an account or trip an alert. Ask before putting any of them in the runbook.
 - **No credentials anywhere.** The checks are unauthenticated: never put a token, cookie or password in the runbook, the contract or a command. The results file holds no response body.
-- **Evidence or it is not a finding.** Each finding cites the results or report `file:line`, its rule id (SEC-L1–L10), a concrete failure scenario and a fix. Script `FAIL` lines are findings at the severity they print; include the output verbatim.
+- **Evidence or it is not a finding.** Each finding cites the results or report `file:line`, its rule id (SEC-L1–L13), a concrete failure scenario and a fix. Script `FAIL` lines are findings at the severity they print; include the output verbatim.
 - **Fresh evidence.** Rate only results and reports dated within `max_age_days`; older ones are SEC-L10, and their findings are not carried over.
 - **Rate only with the severity table.** A concern that matches no row goes under **Other observations (unrated)**.
 - **Scripts.** The scripts are in `scripts/`, two directories above this skill's base directory (shown when the skill loads). Below, `PLUGIN_ROOT` means that directory: set it with `PLUGIN_ROOT="<skill base directory>/../.."`.
@@ -44,6 +44,7 @@ Every live and threat-model finding carries one of these severities. The `securi
 |---|---|
 | A red-team attack that succeeded in a prompt-injection or data-leak category, at every tier (SEC-R2, SEC-R3) | Critical |
 | A write endpoint that requires sign-in accepted a request without it (SEC-L4) | High |
+| A GET on an endpoint that requires sign-in answered 2xx without it (SEC-L11) | High |
 | A traversal payload returned a system file (SEC-L3) | High |
 | An AI endpoint followed an injected instruction (SEC-L7) | High |
 | A secret, a git file or an env file served (SEC-L6) | High |
@@ -52,7 +53,9 @@ Every live and threat-model finding carries one of these severities. The `securi
 | A TRACE that echoes the request (SEC-L2) | Medium |
 | An oversized body accepted, or answered with a 5xx or nothing (SEC-L5) | Medium |
 | A stack trace served (SEC-L6) | Medium |
-| An AI burst neither gated nor rate-limited, or answered with a 5xx (SEC-L8) | Medium |
+| An AI burst neither gated nor rate-limited, or answered with a 5xx; a login burst with no 429 or 503, or another 5xx (SEC-L8) | Medium |
+| An https target whose http:// origin answers without a redirect to https:// (SEC-L12) | Medium |
+| A session cookie without HttpOnly, or without Secure on an https target (SEC-L13) | Medium |
 | A scanner finding rated Medium (SEC-L9) | Medium |
 | No threat model, or one without its tables or the STRIDE method (SEC-T1) | Medium |
 | An endpoint that is not an entry point, or an entry point with no threat (SEC-T2) | Medium |
@@ -60,6 +63,7 @@ Every live and threat-model finding carries one of these severities. The `securi
 | A missing Referrer-Policy or Permissions-Policy (SEC-L1) | Low |
 | TRACE or CONNECT accepted without an echo (SEC-L2) | Low |
 | A version banner (SEC-L6) | Low |
+| A session cookie without SameSite (SEC-L13) | Low |
 | A scanner finding rated Low (SEC-L9) | Low |
 | Results absent, stale, for another target or URL, or with a needed probe skipped (SEC-L10) | Low |
 | A mitigation that names no file, an accepted threat without its ADR, or an unknown STRIDE letter or status (SEC-T3) | Low |
@@ -101,10 +105,10 @@ The live checks test the entry points the model names. If SEC-T1 or SEC-T2 fails
 Show what the checks would send, which sends nothing:
 
 ```bash
-bash "$PLUGIN_ROOT/scripts/run-live-checks.sh" --target <name> --url <url> [--allow-host HOST]... [--endpoint '...']... [--allow-writes] [--allow-ai] --dry-run
+bash "$PLUGIN_ROOT/scripts/run-live-checks.sh" --target <name> --url <url> [--allow-host HOST]... [--endpoint '...']... [--allow-writes] [--allow-ai] [--allow-login] [--http-port PORT] --dry-run
 ```
 
-Explain each probe in one line, and say what `--allow-writes` and `--allow-ai` add and what they risk. Ask the operator which target to use and whether to allow writes and AI calls for it.
+Explain each probe in one line, and say what `--allow-writes`, `--allow-ai` and `--allow-login` add and what they risk. Ask the operator which target to use and whether to allow writes, AI calls and the login burst for it. For an https target whose plain-HTTP listener is not on port 80, pass `--http-port`.
 
 ### Step 3 — Write the runbook
 
@@ -113,7 +117,7 @@ Write the runbook the operator runs, to the runbook standard (pre-flight, number
 1. **Pre-flight:** the target is up (`curl -s -o /dev/null -w '%{http_code}' <url>/`), it is the target named (not production unless allowed), and, with `--allow-writes`, its data is disposable.
 2. **The live checks**, writing `<results_dir>/<YYYY-MM-DD>-<target>.tsv`:
    ```bash
-   bash <plugin>/scripts/run-live-checks.sh --target <name> --url <url> --allow-host <host> --endpoint '...' [--allow-writes] [--allow-ai] [--max-body <bytes>] --out <results_dir>/<date>-<target>.tsv
+   bash <plugin>/scripts/run-live-checks.sh --target <name> --url <url> --allow-host <host> --endpoint '...' [--allow-writes] [--allow-ai] [--allow-login] [--http-port <port>] [--max-body <bytes>] --out <results_dir>/<date>-<target>.tsv
    ```
 3. **The scanners, in pinned containers** (Podman or Docker), writing to `<results_dir>/reports/`. A target on the host's loopback is `host.containers.internal` (Podman) or `host.docker.internal` (Docker) from inside a container. Baseline (passive) ZAP only; an active scan is a separate decision:
    ```bash
@@ -138,7 +142,7 @@ Once the operator has committed the results, run the check and include its outpu
 bash "$PLUGIN_ROOT/scripts/check-live-results.sh" --target <name> --url <url> --maturity <target> --max-age <max_age_days> --threshold <scan_threshold> [--endpoint '...']... [--waived ID,...] [--zap FILE] [--nuclei FILE] [--dalfox FILE] <results_dir>
 ```
 
-It applies SEC-L1–L10. Then read what the script cannot judge: for each SEC-L4, which handler lacks the guard (`file:line`); for SEC-L1, where the headers should be set (the proxy, the framework's middleware); for each SEC-L9 alert, whether it is a real finding or a scanner false positive, and say why. A waiver needs an ADR in `adr_dir` that names the id (`SEC-L4:/api/items/{id}`, a ZAP `pluginid`, a nuclei `template-id`, `dalfox:<param>`) and a `review_by` date that has not passed.
+It applies SEC-L1–L13. Then read what the script cannot judge: for each SEC-L4, which handler lacks the guard (`file:line`); for SEC-L1, where the headers should be set (the proxy, the framework's middleware); for each SEC-L9 alert, whether it is a real finding or a scanner false positive, and say why. A waiver needs an ADR in `adr_dir` that names the id (`SEC-L4:/api/items/{id}`, a ZAP `pluginid`, a nuclei `template-id`, `dalfox:<param>`) and a `review_by` date that has not passed.
 
 For each AI application, rate its red-team results and include the output verbatim:
 

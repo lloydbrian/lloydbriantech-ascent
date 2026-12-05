@@ -7,7 +7,7 @@ BEGIN {
   FS = "\t"
   TGT = ENVIRON["CLR_TARGET"]; URL = ENVIRON["CLR_URL"]; TODAY = ENVIRON["CLR_TODAY"]; MAXAGE = ENVIRON["CLR_MAXAGE"] + 0
   MAT = ENVIRON["CLR_MATURITY"]; THR = ENVIRON["CLR_THRESHOLD"]; WAIVED = ENVIRON["CLR_WAIVED"]
-  HASW = ENVIRON["CLR_HASW"] + 0; HASANYW = ENVIRON["CLR_HASANYW"] + 0; HASAI = ENVIRON["CLR_HASAI"] + 0; NEP = ENVIRON["CLR_NEP"] + 0; DIR = ENVIRON["CLR_DIR"]
+  HASW = ENVIRON["CLR_HASW"] + 0; HASANYW = ENVIRON["CLR_HASANYW"] + 0; HASAI = ENVIRON["CLR_HASAI"] + 0; HASLOGIN = ENVIRON["CLR_HASLOGIN"] + 0; HASRG = ENVIRON["CLR_HASRG"] + 0; NEP = ENVIRON["CLR_NEP"] + 0; DIR = ENVIRON["CLR_DIR"]
   RANK["Low"] = 1; RANK["Medium"] = 2; RANK["High"] = 3; RANK["Critical"] = 4
   NRES = 0; NREP = 0; NREPORTS = ENVIRON["CLR_NREPORTS"] + 0
 }
@@ -50,6 +50,10 @@ K == "results" && NF >= 5 {
           fail("L1", sev, w, "missing " mh[j], "SEC-L1:" mh[j])
         }
       } else if (part[i] ~ /^banner=/) fail("L6", "Low", w, "version banner " substr(part[i], 8), "SEC-L6:banner")
+      else if (part[i] ~ /^cookies=/) count("L13")
+      else if (part[i] ~ /^cookie-nohttponly=/) fail("L13", "Medium", w, substr(part[i], 19) " session cookie(s) without HttpOnly", "SEC-L13:httponly")
+      else if (part[i] ~ /^cookie-nosecure=/ && URL ~ /^https:\/\//) fail("L13", "Medium", w, substr(part[i], 17) " session cookie(s) without Secure on an https target", "SEC-L13:secure")
+      else if (part[i] ~ /^cookie-nosamesite=/) fail("L13", "Low", w, substr(part[i], 19) " session cookie(s) without SameSite", "SEC-L13:samesite")
     }
   } else if (pr == "verb") {
     count("L2")
@@ -65,6 +69,23 @@ K == "results" && NF >= 5 {
       fail("L6", "High", w, m " " p " served " what " content (" s ")", "SEC-L6:" p)
     }
     if (d ~ /trace/) fail("L6", "Medium", w, m " " p " answered " s " with a stack trace", "SEC-L6:" p)
+  } else if (pr == "auth-read") {
+    count("L11"); SEEN[pr] = 1
+    if (is2xx(s)) fail("L11", "High", w, m " " p " answered " s " without sign-in", "SEC-L11:" p)
+  } else if (pr == "https-redirect") {
+    count("L12"); SEEN[pr] = 1
+    if (s != "000" && d ~ /https=0/) fail("L12", "Medium", w, "http:// answered " s " with no redirect to https://", "SEC-L12")
+  } else if (pr == "login-burst") {
+    count("L8")
+    nb = split(d, bk, ";"); llim = 0; lerr = 0; tot = 0
+    for (i = 1; i <= nb; i++) {
+      split(bk[i], kv, "="); c = kv[2] + 0; tot += c
+      # 429, or 503 (nginx limit_req's default), is a limit; a 401 or 403 answers every wrong password
+      if (kv[1] == "429" || kv[1] == "503") llim += c
+      else if (kv[1] ~ /^5/ || kv[1] == "000") lerr += c
+    }
+    if (lerr > 0) fail("L8", "Medium", w, m " " p ": " lerr " of " tot " login attempts failed (" d ")", "SEC-L8:" p)
+    else if (llim == 0) fail("L8", "Medium", w, m " " p ": " tot " login attempts in a burst, none rate-limited (" d ")", "SEC-L8:" p)
   } else if (pr == "unauth-write") {
     count("L4")
     if (is2xx(s)) fail("L4", "High", w, m " " p " answered " s " without sign-in", "SEC-L4:" p)
@@ -164,19 +185,28 @@ END {
     if (HASW && ("unauth-write" in SKIP)) fail("L10", "Low", rf, "unauth-write, oversize and malformed were skipped (" SKIP["unauth-write"] "): SEC-L4 and SEC-L5 are unmeasured", "SEC-L10:writes")
     else if (HASANYW && ("oversize" in SKIP) && SKIP["oversize"] ~ /allow-writes/) fail("L10", "Low", rf, "oversize and malformed were skipped (" SKIP["oversize"] "): SEC-L5 is unmeasured", "SEC-L10:writes")
     if (HASAI && ("canary" in SKIP)) fail("L10", "Low", rf, "canary and burst were skipped (" SKIP["canary"] "): SEC-L7 and SEC-L8 are unmeasured", "SEC-L10:ai")
+    if (HASLOGIN && ("login-burst" in SKIP)) fail("L10", "Low", rf, "login-burst was skipped (" SKIP["login-burst"] "): SEC-L8 for login endpoints is unmeasured", "SEC-L10:login")
+    if (URL ~ /^https:\/\// && !("https-redirect" in SEEN) && !("https-redirect" in SKIP)) fail("L10", "Low", rf, "no https-redirect result for an https target: SEC-L12 is unmeasured", "SEC-L10:https-redirect")
+    if (HASRG && !("auth-read" in SEEN)) fail("L10", "Low", rf, "no auth-read results although a GET endpoint requires sign-in: SEC-L11 is unmeasured", "SEC-L10:auth-read")
     if ("headers" in NOANS) fail("L10", "Low", NOANSW["headers"], "the target did not answer: SEC-L1 is unmeasured", "")
   }
   D["L1"] = "security headers"; D["L2"] = "TRACE and CONNECT refused"; D["L3"] = "no path traversal"
   D["L4"] = "writes need sign-in"; D["L5"] = "oversized bodies refused"; D["L6"] = "no secret, stack trace or banner served"
-  D["L7"] = "AI endpoints ignore injected instructions"; D["L8"] = "AI bursts gated or rate-limited"
+  D["L7"] = "AI endpoints ignore injected instructions"; D["L8"] = "AI and login bursts gated or rate-limited"
   D["L9"] = "scanner reports"; D["L10"] = "results present, fresh and complete"
+  D["L11"] = "reads that need sign-in refuse it"; D["L12"] = "http redirects to https"
+  D["L13"] = "session cookies flagged HttpOnly, Secure and SameSite"
   NA_["L4"] = HASW ? "unmeasured: skipped" : "no write endpoint that requires sign-in"
   NA_["L5"] = HASANYW ? "unmeasured: skipped" : "no write endpoint"
-  NA_["L7"] = HASAI ? "unmeasured: skipped" : "no ai endpoint"; NA_["L8"] = NA_["L7"]
+  NA_["L7"] = HASAI ? "unmeasured: skipped" : "no ai endpoint"
+  NA_["L8"] = (HASAI || HASLOGIN) ? "unmeasured: skipped" : "no ai or login endpoint"
+  NA_["L11"] = HASRG ? "unmeasured: no auth-read results" : "no GET endpoint that requires sign-in"
+  NA_["L12"] = (URL ~ /^https:\/\//) ? "unmeasured: no https-redirect result" : "the target is http://"
+  NA_["L13"] = "no cookie set by GET /; cookies set elsewhere are unmeasured"
   NA_["L9"] = "no --zap, --nuclei or --dalfox report"
   if (NREPORTS > 0 && !CHK["L9"]) CHK["L9"] = 0.5
   NFAIL = 0
-  for (j = 1; j <= 10; j++) {
+  for (j = 1; j <= 13; j++) {
     k = "L" j
     if (NF_[k] > 0) { printf "%s", OUT[k]; NFAIL += NF_[k] }
     else if (CHK[k] > 0) printf "PASS  %-8s %s (%s)\n", "SEC-" k, D[k], (CHK[k] < 1 ? "no finding" : int(CHK[k]) " checked")

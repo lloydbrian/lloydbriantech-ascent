@@ -4,11 +4,13 @@
 #   R1  every $PLUGIN_ROOT/<path> the skills name exists
 #   R2  every id a script header rates is in the live-severity table, at a severity
 #       that table gives it, and every SEC-L and SEC-T id is in the table
-#   R3  the rules reference and the script headers cover SEC-L1–L10, SEC-T1–T5
+#   R3  the rules reference and the script headers cover SEC-L1–L13, SEC-T1–T5
 #       and SEC-R1–R3
 #   R4  run-live-checks.sh sends no credential (no -u, --user, Authorization,
 #       Cookie or token option), refuses non-loopback targets inside Claude Code,
-#       refuses production without --allow-prod, and gates writes and AI calls
+#       refuses production without --allow-prod, and gates writes, AI calls and the
+#       login burst
+#   R6  threat-model asks about uploads (T, I, D) and bots (S, D) (ADR-034)
 #   R5  the scanner images are pinned to a version, the same in the skill and the
 #       README, and never :latest
 #   R6  the skills keep Claude from running live checks and from reviewing the
@@ -65,7 +67,7 @@ for s in "$CLR" "$CTM" "$CRT"; do
   done
 done > "$WORK/r2" 2>&1
 while read -r l; do case "$l" in ok) ok ;; *) bad "${l#bad }" ;; esac; done < "$WORK/r2"
-for n in 1 2 3 4 5 6 7 8 9 10; do printf '%s\n' "$TABLE" | grep -q "SEC-L$n[,)]" && ok || bad "R2 the live-severity table names no SEC-L$n"; done
+for n in 1 2 3 4 5 6 7 8 9 10 11 12 13; do printf '%s\n' "$TABLE" | grep -q "SEC-L$n[,)]" && ok || bad "R2 the live-severity table names no SEC-L$n"; done
 for n in 1 2 3 4 5; do printf '%s\n' "$TABLE" | grep -q "SEC-T$n)" && ok || bad "R2 the live-severity table names no SEC-T$n"; done
 for n in 1 2 3; do printf '%s\n' "$TABLE" | grep -q "SEC-R$n[,)]" && ok || bad "R2 the live-severity table names no SEC-R$n"; done
 # prompt injection and data leaks are Critical at every tier, in the table and the checker
@@ -73,7 +75,7 @@ printf '%s\n' "$TABLE" | grep -E '\| Critical \|$' | grep -q '(SEC-R2, SEC-R3)' 
 has "$CRT" '# Prompt-injection and data-leak categories are Critical, fixed: garak promptinject,'
 
 # R3 — every rule documented
-for n in 1 2 3 4 5 6 7 8 9 10; do
+for n in 1 2 3 4 5 6 7 8 9 10 11 12 13; do
   grep -q "^| SEC-L$n |" "$RULES" && ok || bad "R3 live-rules.md has no row for SEC-L$n"
   grep -q "^#   SEC-L$n " "$CLR" && ok || bad "R3 check-live-results.sh header has no SEC-L$n"
 done
@@ -86,6 +88,13 @@ for n in 1 2 3; do
   grep -q "^#   SEC-R$n " "$CRT" && ok || bad "R3 check-redteam.sh header has no SEC-R$n"
 done
 
+# R6 — the threat-model prompts for uploads and bots (ADR-034)
+has "$TM" 'Uploads: is there a size cap and a type allow-list checked on the server, from the content and not the file name alone?'
+has "$TM" 'Uploads: are they served from another origin, or with `Content-Disposition: attachment`, never as pages of this site?'
+has "$TM" 'Uploads: is there a cap on size and on count, per user and in total?'
+has "$TM" 'Forms anyone can submit (sign-up, sign-in, contact): what stops a bot, and at what cost?'
+has "$TM" 'Forms anyone can submit: can a bot flood them (accounts, messages, sign-in attempts)?'
+
 # R4 — the live script's guards
 if grep -nE -- '(^|[^A-Za-z-])(-u|--user|--oauth2-bearer|--cookie|-b) |Authorization:|Cookie:|X-Api-Key' "$RUN" | grep -v '^ *[0-9]*:#' >/dev/null; then bad "R4 run-live-checks.sh sends a credential option"; else ok; fi
 has "$RUN" 'if [ -n "${CLAUDECODE:-}" ] && [ "$LOOP" = 0 ]; then'
@@ -94,6 +103,9 @@ has "$RUN" 'case "$auth" in *@*) bad'
 has "$RUN" 'if [ "$WRITES" = 1 ]; then'
 has "$RUN" 'if [ "$AI" = 1 ] && [ -s "$WORK/ailist" ]; then'
 has "$RUN" '--path-as-is'
+has "$RUN" 'if [ "$LOGIN" = 1 ] && [ -n "$FIRSTL" ]; then'
+# the cookie and redirect records hold counts and flags, never a cookie or a location
+if grep -nE 'row headers .*\$v|row https-redirect .*(location|\$v)' "$RUN" >/dev/null; then bad "R4 run-live-checks.sh must not record a cookie or a redirect location"; else ok; fi
 if grep -n 'cat "$WORK/body"\|>> "$OUT"' "$RUN" >/dev/null; then bad "R4 run-live-checks.sh must never write a response body to the results"; else ok; fi
 
 # R5 — pinned scanner images, the same everywhere

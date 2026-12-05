@@ -42,6 +42,14 @@ resource "aws_ssm_parameter" "api_token" {
   value = var.db_password
 }
 
+resource "aws_db_instance" "app" {
+  identifier        = "app-${var.environment}"
+  engine            = "postgres"
+  instance_class    = "db.t4g.micro"
+  allocated_storage = 20
+  storage_encrypted = true
+}
+
 resource "aws_ecs_task_definition" "app" {
   family = "app"
   container_definitions = jsonencode([

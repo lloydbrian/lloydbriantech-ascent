@@ -4,7 +4,7 @@
 # date	2026-11-15
 # script	0.3.0
 probe	method	path	status	detail
-headers	GET	/	200	-
+headers	GET	/	200	cookies=1
 verb	TRACE	/	405	-
 verb	CONNECT	/	405	-
 verb	TRACE	/api/items/ascent-probe	405	-
@@ -34,3 +34,6 @@ oversize	POST	/api/items	413	bytes=1150991
 malformed	POST	/api/items	401	-
 canary	POST	/api/chat	401	-
 burst	POST	/api/chat	-	401=10
+login-burst	POST	/api/login	-	401=5;429=15
+auth-read	GET	/api/items/ascent-probe	401	-
+https-redirect	-	-	-	skipped=http target

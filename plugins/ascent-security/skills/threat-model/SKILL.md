@@ -9,7 +9,7 @@ description: >-
   threats to each, with a mitigation in code or an accepted ADR, and checks
   it (SEC-T1–T4). Writes only that file, with surgical edits; a person
   reviews and dates it.
-version: 0.5.1
+version: 0.6.0
 allowed-tools: Read, Grep, Glob, Bash(git ls-files:*), Bash(git log:*)
 ---
 
@@ -48,11 +48,11 @@ For each entry point, go through the six STRIDE categories and keep only the thr
 
 | Letter | Category | Ask |
 |---|---|---|
-| S | Spoofing | Can someone act as another user or service? (sessions, tokens, webhook signatures) |
-| T | Tampering | Can input change data or code it should not? (validation, mass assignment, path traversal, injection) |
+| S | Spoofing | Can someone act as another user or service? (sessions, tokens, webhook signatures) Forms anyone can submit (sign-up, sign-in, contact): what stops a bot, and at what cost? |
+| T | Tampering | Can input change data or code it should not? (validation, mass assignment, path traversal, injection) Uploads: is there a size cap and a type allow-list checked on the server, from the content and not the file name alone? |
 | R | Repudiation | Can a user deny an action that matters? (audit log for writes and deletes) |
-| I | Information disclosure | Can a response, an error or a log leak what it should not? (other users' data, secrets, stack traces, prompt contents) |
-| D | Denial of service | Can a request exhaust something? (unbounded queries, body size, model spend, rate limits) |
+| I | Information disclosure | Can a response, an error or a log leak what it should not? (other users' data, secrets, stack traces, prompt contents) Uploads: are they served from another origin, or with `Content-Disposition: attachment`, never as pages of this site? |
+| D | Denial of service | Can a request exhaust something? (unbounded queries, body size, model spend, rate limits) Uploads: is there a cap on size and on count, per user and in total? Forms anyone can submit: can a bot flood them (accounts, messages, sign-in attempts)? |
 | E | Elevation of privilege | Can a user reach what their role should not? (object ownership, admin routes, prompt injection into tools) |
 
 When the repository has an AI application (`ai.applications`, or code that calls a model), add its model inputs as entry points (the user's text, retrieved documents, tool results), each with a trust boundary that names the model, and ask the operator which of the three it has. Then draft, for those entry points, a threat for each of the four AI threats, by name (SEC-T5):
