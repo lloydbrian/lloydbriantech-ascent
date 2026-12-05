@@ -6,7 +6,7 @@ description: >-
   severity-classified findings, coverage across security surfaces and gaps,
   computed fresh each run. Not for the list of individual findings (use
   security-audit).
-version: 0.5.1
+version: 0.6.1
 allowed-tools:
   - Read
   - Grep
@@ -79,7 +79,7 @@ Report: "[N]/[M] security surfaces assessable", where M is 5 minus the surfaces 
 
 ### Step 2 — Classify findings by severity
 
-**Action:** For each assessable surface, apply the same checks security-audit uses (its Steps 1-6; dynamic-code findings belong to the credential-hygiene surface, since both scan source code) and classify every finding with this table, which is identical in [security-audit](../security-audit/SKILL.md):
+**Action:** For each assessable surface, apply the same checks security-audit uses (its Steps 1-6, including the git-history and public-prefix credential checks; Step 6's dynamic-code and injection-sink findings belong to the credential-hygiene surface, since both scan source code) and classify every finding with this table, which is identical in [security-audit](../security-audit/SKILL.md):
 
 <!-- severity-table:start — keep identical in security-audit and sec-posture (checked by make test-plugins) -->
 | Finding | Severity |
@@ -87,7 +87,9 @@ Report: "[N]/[M] security surfaces assessable", where M is 5 minus the surfaces 
 | `.env` not ignored by `.gitignore` (including no `.gitignore` at all) | High |
 | `.env` committed to git, now or in history | High |
 | A Dockerfile copies `.env` into an image | High |
-| Hardcoded credential pattern in source | High |
+| Hardcoded credential pattern in source, or in git history | High |
+| A secret-named variable behind a public prefix (`NEXT_PUBLIC_`, `VITE_`…), or `service_role` in front-end code | High |
+| A password stored in plain text or hashed with a fast hash (md5, sha1, sha256, sha512) | High |
 | Privileged container, added capabilities, host networking or a mounted Docker socket | High |
 | `.env` not ignored by `.dockerignore` | Medium |
 | `.env.example` ships a value or a `REPLACE_ME`-style placeholder | Medium |
@@ -95,6 +97,8 @@ Report: "[N]/[M] security surfaces assessable", where M is 5 minus the surfaces 
 | `http://` external URL in a production config | Medium |
 | Short hardcoded credential (4–7 characters, e.g. a PIN) in source | Medium |
 | Dynamic code execution (`eval`, `new Function`) in source | Medium |
+| A raw HTML sink fed a non-literal value (`innerHTML`, `dangerouslySetInnerHTML`, `v-html`, `{@html`, `document.write`, `\|safe`, `mark_safe`) | Medium |
+| SQL built from strings in a query call ("verify") | Medium |
 | A variable read in code is not declared in `.env.example` | Low |
 | No `.env.example` (no secrets inventory) | Low |
 | Only a deprecated header present (e.g. `X-XSS-Protection`) | Info |

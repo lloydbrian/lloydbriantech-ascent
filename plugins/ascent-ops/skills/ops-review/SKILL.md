@@ -8,7 +8,7 @@ description: >-
   configuration stores, scripts, runbooks, manuals and health endpoints,
   checks six lenses, runs the IaC, script, manual and drill checks, and
   reports strong, moderate or weak with file:line evidence. Read-only.
-version: 0.3.2
+version: 0.4.0
 allowed-tools: Read, Grep, Glob, Bash(git log:*), Bash(git ls-files:*)
 ---
 
@@ -19,7 +19,7 @@ One review of how a system is run, changed and recovered, judged against the pro
 It makes the ASCENT devops role checkable: infrastructure as code is the only way configuration changes, secrets are secure by design, every operation is a zero-touch command with pre-flight and post-flight checks, and two manuals let someone who did not build the system run it.
 
 Shared sources:
-- [secure-config-rules.md](../../references/secure-config-rules.md): OPS-S1–S10
+- [secure-config-rules.md](../../references/secure-config-rules.md): OPS-S1–S11
 - [sre-baseline.md](../../references/sre-baseline.md): health endpoints, SLOs, alerts, pinning, change and recovery
 - [runbook-standard.md](../../references/runbook-standard.md)
 - [manual-sections.md](../../references/manual-sections.md)
@@ -29,7 +29,7 @@ Shared sources:
 ## Rules
 
 - **Read-only.** Never edit files, run a deploy, apply a plan, start or stop a service, or call a cloud API that changes anything. `git log` and `git ls-files` are the only commands pre-approved; the four scripts only read. Never run a drill or write a drill record: the operator runs drills and commits their records.
-- **Evidence or it is not a finding.** Every finding cites a repository-relative `path/to/file:line` (never a bare file name or a directory) or "absent: searched <paths>", the rule it breaks (OPS-S1–S10, OPS-Z1–Z9, OPS-M1–M8, OPS-R1–R8, OPS-X1–X3, or the baseline item), a concrete failure scenario (what goes wrong, for whom, when), and a fix.
+- **Evidence or it is not a finding.** Every finding cites a repository-relative `path/to/file:line` (never a bare file name or a directory) or "absent: searched <paths>", the rule it breaks (OPS-S1–S11, OPS-Z1–Z9, OPS-M1–M8, OPS-R1–R8, OPS-X1–X3, or the baseline item), a concrete failure scenario (what goes wrong, for whom, when), and a fix.
 - **Fresh evidence.** Re-read the evidence for every finding in this run. Never carry findings over from an earlier pass, an agent's report or another session.
 - **Rate only with the severity table.** A concern that matches no row goes under **Other observations (unrated)** and does not count toward the rating. Never invent a severity.
 - **Judge against the contract**, not against an ideal. A gap covered by a waiver ADR is Info, not a finding.
@@ -52,6 +52,7 @@ Every finding carries one of these severities. The other skills, the `ops-review
 | A secret passed as a plain environment value to a task or function, or stored as an SSM String (OPS-S3) | High |
 | Terraform state local, unencrypted, unlocked or committed (OPS-S4) | High |
 | A .env file copied into an image (OPS-S8) | High |
+| A database, volume or file system not encrypted at rest (OPS-S11) | High |
 | A credential-like value in a drill record or its evidence (OPS-R5); the leak itself → ascent-security | High |
 | A script that takes a secret as an argument, reads it without -s or prints it (OPS-Z5) | High |
 | A destructive command with no confirmation or explicit flag (OPS-Z6) | High |
@@ -122,7 +123,7 @@ List the environments; the IaC files and what each provisions; the configuration
 One line per lens: what the contract asks, the evidence found, and the status **met**, **at risk** or **unmeasured**. A lens whose target is missing from the contract is unmeasured, never met; it is at risk instead when the evidence shows a gap. Report these six lenses, in this order, and no others:
 
 - **Infrastructure as code:** every environment in IaC; nothing built by hand; state handled safely (OPS-S4).
-- **Secure configuration:** OPS-S1–S10 ([secure-config-rules.md](../../references/secure-config-rules.md)).
+- **Secure configuration:** OPS-S1–S11 ([secure-config-rules.md](../../references/secure-config-rules.md)).
 - **Scripts and runbooks:** zero-touch scripts (OPS-Z1–Z9) and runbooks with pre-flight, post-flight, Expect and Stop if ([runbook-standard.md](../../references/runbook-standard.md)).
 - **Health and SLOs:** endpoints at the contract paths, liveness free of dependencies, probes on the same paths, SLOs and alerts each linked to a runbook, pinned versions ([sre-baseline.md](../../references/sre-baseline.md)).
 - **Manuals:** both manuals present, current and complete, with diagrams and a dependency map ([manual-sections.md](../../references/manual-sections.md)).

@@ -88,6 +88,23 @@ BADFULL=$(awk '/^mutant_group [a-z0-9-]+$/ { g = $2; next }
 if [ -n "$BADFULL" ]; then
   echo "test-mutants: ${BADFULL%% *} is only for the harness group's own controls; ${BADFULL#* } sets it" >&2; exit 2
 fi
+# ADAPTS=<plugin>/<checker> on a control's line narrows its fast-mode test-adapters run
+# to that checker (ASCENT_ADAPTER_ONLY). It must name a checker the adapter table has:
+# test-adapters fails on any other value, which would look like a kill. Never from the
+# environment, where it would narrow every control.
+if [ -n "${ADAPTS:-}" ]; then
+  echo "test-mutants: ADAPTS is set in the environment; only a control's own line may set it" >&2; exit 2
+fi
+ADAPT_TABLE=plugins/ascent-governance/scripts/lib/adapters.tsv
+BADADAPT=$(awk 'FNR == NR { split($0, f, "\t"); if (f[1] != "" && f[1] !~ /^#/) C[f[1]] = 1; next }
+  /^[ \t]*([A-Z0-9_]+=[^ \t]*[ \t]+)*ADAPTS=/ {
+    for (i = 1; i <= NF; i++) if ($i ~ /^ADAPTS=/) { v = substr($i, 8); break }
+    if (v in C) next
+    id = "line " FNR; for (; i <= NF; i++) if ($i ~ /^P[0-9]+-/) { id = $i; break }
+    print v " " id; exit }' "$REPO_ROOT/$ADAPT_TABLE" "$0" 2>/dev/null) || BADADAPT="(unread) the table"
+if [ -n "$BADADAPT" ]; then
+  echo "test-mutants: ADAPTS=${BADADAPT%% *} on ${BADADAPT#* } is no checker in $ADAPT_TABLE" >&2; exit 2
+fi
 if [ "${1:-}" = --groups-json ]; then
   printf '%s\n' "$GROUPS_ALL" | awk '{ s = "["; for (i = 1; i <= NF; i++) s = s (i > 1 ? "," : "") "\"" $i "\""; print s "]" }'
   exit 0
@@ -123,10 +140,13 @@ CUR_GROUP=core
 mutant_group() { CUR_GROUP="$1"; }
 in_group() { [ "$GROUP" = all ] || [ "$GROUP" = "$CUR_GROUP" ]; }
 selected() { [ -z "$IDS" ] || case " $IDS " in *" $1 "*) true ;; *) false ;; esac; }  # ID — is it in the run?
-# listed KIND ID LABEL FILE — in list mode, print the control's line instead of running it
+# listed KIND ID LABEL FILE — in list mode, print the control's line instead of running it.
+# The 9th field is the plugin of the control's ADAPTS checker, or -: gate-scope.sh selects
+# the control when that plugin changes (ADR-035)
 listed() {
   [ "$LIST" = 1 ] || return 1
-  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$CUR_GROUP" "$2" "$3" "$1" "$4" "${T11_ONLY:-all}" "${T13_SELFTEST:-0}" "${T14_SELFTEST:-0}"
+  local adapts=${ADAPTS:--}
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$CUR_GROUP" "$2" "$3" "$1" "$4" "${T11_ONLY:-all}" "${T13_SELFTEST:-0}" "${T14_SELFTEST:-0}" "${adapts%%/*}"
 }
 killed=0; survived=0; missed=0; copyfail=0; total=0
 # Every finished control adds a line, seconds<TAB>status<TAB>id, to $WORK/done
@@ -251,8 +271,11 @@ copy_failed() {  # ID DIR — if DIR's copy failed, print COPY FAIL with tar's f
 # settings below: in fast mode only their checks and their plugins' behavior
 # tests, in full mode the whole gate; T13.0 and T14 when a control needs them.
 plugin_gate() {  # DIR [fast LABEL EDITED-FILE [LEAD] | base] — run test-plugins on a copy; output in DIR.out
-  local only="" t11fast=0 first="" lead="" t11=${T11_ONLY:-} t13=${T13_SELFTEST:-0} t14=${T14_SELFTEST:-0}
+  local only="" t11fast=0 first="" lead="" adapt="" t11=${T11_ONLY:-} t13=${T13_SELFTEST:-0} t14=${T14_SELFTEST:-0}
   if [ "${2:-}" = fast ]; then
+    # a control tied to one checker (ADAPTS=) runs test-adapters for that checker only;
+    # fast mode only: a full-mode rerun is the whole gate (ADR-029 decision 4)
+    adapt=${ADAPTS:-}
     # MUTANT_FAULT=fast-pass makes fast mode pass everything: only the harness
     # group sets it, to prove that a disagreement between the modes is reported
     if [ "${MUTANT_FAULT:-}" = fast-pass ]; then : > "$1.out"; return 0; fi
@@ -270,7 +293,7 @@ plugin_gate() {  # DIR [fast LABEL EDITED-FILE [LEAD] | base] — run test-plugi
   ASCENT_SKIP_CLAUDE_CLI=1 ASCENT_HOOK_TEST_ONE_AWK=1 ASCENT_TEST_JOBS=1 ASCENT_T11_ONLY="$t11" \
     ASCENT_T13_SELFTEST="$t13" ASCENT_T14_SELFTEST="$t14" \
     ASCENT_ONLY="$only" ASCENT_T11_FAST="$t11fast" ASCENT_T11_FIRST="$first" ASCENT_T11_LEAD="$lead" \
-    bash "$1/make/test-plugins.sh" "$1" </dev/null >"$1.out" 2>&1
+    ASCENT_ADAPTER_ONLY="$adapt" bash "$1/make/test-plugins.sh" "$1" </dev/null >"$1.out" 2>&1
 }
 # fails OUT — its FAIL lines, each with up to 5 of the indented reason lines the
 # gate prints under it (T7), all indented
@@ -365,14 +388,36 @@ launch() {  # COMMAND ARGS... — run one control in the background, at most $JO
 # control into a kill, and one that failed only in normal mode shows as MODES
 # DIFFER when a survivor reruns in full mode.
 plugin_fast_baseline() {  # ID COPY
+  local c n=0 bad="" note=""
   if copy_failed "$1" "$2"; then return 1; fi
   T11_ONLY=$BASE_T11
-  if plugin_gate "$2" fast T11 ""; then
-    printf "  control      %-28s unmodified copy passes T11 in fast mode\n" "$1"
-  else
+  if ! plugin_gate "$2" fast T11 ""; then
     printf "  CONTROL FAIL %-28s unmodified copy fails T11 in fast mode:\n" "$1"
     fails "$2.out"; return 1
   fi
+  # A control tied to a checker (ADAPTS=) runs test-adapters narrowed to it: a check
+  # that failed only when narrowed would turn that control into a kill, so the
+  # unmodified copy must pass each narrowed run too (ADR-035), all at once. The
+  # first line is the verdict, so it is printed after them
+  for c in $ADAPT_RUN; do
+    n=$((n + 1))
+    ( cd "$2" && ASCENT_ADAPTER_ONLY=$c bash tests/plugins/ascent-governance/test-adapters.sh </dev/null >"$2.narrow-$n" 2>&1 \
+      || echo "$c" > "$2.narrow-$n.failed" ) &
+  done
+  wait
+  [ "$n" = 0 ] || note=", and test-adapters narrowed to each of its $n tied checker(s)"
+  n=0
+  for c in $ADAPT_RUN; do
+    n=$((n + 1))
+    if [ -f "$2.narrow-$n.failed" ] && [ -z "$bad" ]; then
+      printf "  CONTROL FAIL %-28s unmodified copy fails test-adapters narrowed to %s:\n" "$1" "$c"
+      grep -E '^FAIL|PASS' "$2.narrow-$n" | head -5 | sed 's/^/                 /'
+      bad=1
+    fi
+    rm -f "$2.narrow-$n" "$2.narrow-$n.failed"
+  done
+  [ -z "$bad" ] || return 1
+  printf "  control      %-28s unmodified copy passes T11 in fast mode%s\n" "$1" "$note"
 }
 # What the baselines run comes from the run's own controls (--list): the checks
 # they are judged by, the plugins whose behavior tests their T11 controls run,
@@ -436,6 +481,15 @@ lead_of() { LEAD=""; [ ! -f "$WORK/lead/$1" ] || read -r LEAD < "$WORK/lead/$1" 
 if [ "$LAUNCH_BASE" = 1 ]; then
   plugin_copy "$WORK/p-baseline" || true   # a failed copy is reported by the baseline
   launch plugin_baseline P00-baseline "$WORK/p-baseline"
+fi
+# The checkers the run's tied controls name (ADAPTS=, ADR-035): the fast baseline runs
+# test-adapters narrowed to each. The manifest's 9th field marks the tied controls,
+# the control's own line in this file gives the checker.
+ADAPT_RUN=""
+if [ "$LAUNCH_FAST" = 1 ]; then
+  ADAPT_RUN=$(awk -F'\t' 'NR == FNR { if ($9 != "-" && $9 != "") want[$2] = 1; next }
+    { for (i = 1; i <= NF; i++) if ($i in want) { if (match($0, /ADAPTS=[^ ]+/)) print substr($0, RSTART + 7, RLENGTH - 7); break } }' \
+    "$WORK/manifest" FS=' ' "$0" | LC_ALL=C sort -u | tr '\n' ' ')
 fi
 if [ "$LAUNCH_FAST" = 1 ]; then
   plugin_copy "$WORK/p-fast-baseline" || true
@@ -618,7 +672,7 @@ plugin_case P288-scan-eosl-ignored T11 "$NVA" 's/if (jseg(p, 3) == "EOSL" \&\& v
 plugin_case P289-dep-table-drift T5 plugins/ascent-security/agents/security-auditor.md 's/^| A licence the contract denies (SEC-D6) | High |$/| A licence the contract denies (SEC-D6) | Medium |/'
 plugin_case P290-agent-cites-missing-dep-step T9 plugins/ascent-security/agents/security-auditor.md 's/(SEC-D7–D9, dependency-check Step 3)/(SEC-D7–D9, dependency-check Step 7)/'
 plugin_case P291-dep-skill-wide-tools T4b "$DCK" 's/^allowed-tools: Read, Grep, Glob, Bash(git ls-files:\*), Bash(git log:\*)$/allowed-tools: Read, Grep, Glob, Bash/'
-plugin_case P292-dep-skill-version-drift T3 "$DCK" 's/^version: 0\.5\.1$/version: 0.4.9/'
+plugin_case P292-dep-skill-version-drift T3 "$DCK" 's/^version: 0\.6\.1$/version: 0.4.9/'
 plugin_case P293-dep-skill-changed-no-bump T10 "$DCK" '$a\
 A line added without bumping the plugin version.'
 plugin_case P294-scan-test-emptied T11 tests/plugins/ascent-security/test-run-vuln-scan.sh '1,$d'
@@ -761,6 +815,41 @@ plugin_case P967-run-burst-short T11 "$RLC" 's/for i in 1 2 3 4 5 6 7 8 9 10; do
 plugin_case P968-run-oversize-small T11 "$RLC" 's/head -c \$((MAXBODY + 102400))/head -c 10/'
 plugin_case P969-run-body-in-results T11 "$RLC" 's/^  cat "\$ROWS"$/  cat "$ROWS"; cat "$WORK\/body"/'
 plugin_case P970-run-sends-credential T11 "$RLC" 's/ --max-filesize 2000000 / --max-filesize 2000000 -H "Authorization: Bearer x" /'
+plugin_case P2222-live-l11-read-ok T11 "$CLA" 's/if (is2xx(s)) fail("L11"/if (0) fail("L11"/'
+plugin_case P2223-live-l11-medium T11 "$CLA" 's/fail("L11", "High"/fail("L11", "Medium"/'
+plugin_case P2224-live-l12-ignored T11 "$CLA" 's#if (s != "000" \&\& d ~ /https=0/) fail#if (0) fail#'
+plugin_case P2225-live-l12-no-answer-fails T11 "$CLA" 's#if (s != "000" \&\& d ~ /https=0/)#if (d ~ /https=0/)#'
+plugin_case P2226-live-l13-httponly-ignored T11 "$CLA" 's#else if (part\[i\] ~ /^cookie-nohttponly=/) fail#else if (0) fail#'
+plugin_case P2227-live-l13-secure-on-http T11 "$CLA" 's#/^cookie-nosecure=/ \&\& URL ~ /^https:\\/\\//)#/^cookie-nosecure=/)#'
+plugin_case P2228-live-l13-secure-ignored T11 "$CLA" 's#else if (part\[i\] ~ /^cookie-nosecure=/ \&\&#else if (0 \&\&#'
+plugin_case P2229-live-l13-samesite-medium T11 "$CLA" 's/fail("L13", "Low"/fail("L13", "Medium"/'
+plugin_case P2230-live-login-unlimited-ok T11 "$CLA" 's/else if (llim == 0) fail/else if (0) fail/'
+plugin_case P2231-live-login-401-limits T11 "$CLA" 's/if (kv\[1\] == "429" || kv\[1\] == "503") llim += c/if (kv[1] == "429" || kv[1] == "503" || kv[1] == "401") llim += c/'
+plugin_case P2232-live-login-403-limits T11 "$CLA" 's/if (kv\[1\] == "429" || kv\[1\] == "503") llim += c/if (kv[1] == "429" || kv[1] == "503" || kv[1] == "403") llim += c/'
+plugin_case P2256-live-login-503-failed T11 "$CLA" 's/if (kv\[1\] == "429" || kv\[1\] == "503") llim += c/if (kv[1] == "429") llim += c/'
+plugin_case P2233-live-login-5xx-ok T11 "$CLA" 's/if (lerr > 0) fail/if (0) fail/'
+plugin_case P2234-live-l10-login-skipped-ok T11 "$CLA" 's/if (HASLOGIN \&\& ("login-burst" in SKIP))/if (0)/'
+plugin_case P2235-live-l10-authread-missing-ok T11 "$CLA" 's/if (HASRG \&\& !("auth-read" in SEEN))/if (0)/'
+plugin_case P2236-live-l10-redirect-missing-ok T11 "$CLA" 's#if (URL ~ /^https:\\/\\// \&\& !("https-redirect" in SEEN)#if (0 \&\& !("https-redirect" in SEEN)#'
+plugin_case P2237-live-rules-ten T11 "$CLA" 's/for (j = 1; j <= 13; j++)/for (j = 1; j <= 10; j++)/'
+plugin_case P2238-live-l12-na-text-http T11 "$CLA" 's#NA_\["L12"\] = (URL ~ /^https:\\/\\//)#NA_["L12"] = 0#'
+plugin_case P2239-live-get-required-unknown T11 "$CLS" 's/\*,GET,\*) HASRG=1 ;;/*,GET,*) HASRG=0 ;;/'
+plugin_case P2240-live-login-unknown T11 "$CLS" 's/\*,login,\*) HASLOGIN=1 ;;/*,login,*) HASLOGIN=0 ;;/'
+plugin_case P2241-run-authread-none T11 "$RLC" 's/\[ -n "\$p" \] \&\& \[ "\$a" = required \] \&\& case/[ -n "$p" ] \&\& [ "$a" = nothing ] \&\& case/'
+plugin_case P2242-run-authread-open-too T11 "$RLC" 's/\[ -n "\$p" \] \&\& \[ "\$a" = required \] \&\& case/[ -n "$p" ] \&\& case/'
+plugin_case P2243-run-login-ungated T11 "$RLC" 's/^if \[ "\$LOGIN" = 1 \] \&\& \[ -n "\$FIRSTL" \]; then$/if [ -n "$FIRSTL" ]; then/'
+plugin_case P2244-run-login-burst-short T11 "$RLC" 's/for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do req login-burst/for _ in 1; do req login-burst/'
+plugin_case P2245-run-cookie-httponly-missed T11 "$RLC" 's#if (a !~ /;httponly(;|[$])/) nh++#if (0) nh++#'
+plugin_case P2246-run-cookie-secure-missed T11 "$RLC" 's#if (a !~ /;secure(;|[$])/) ns++#if (0) ns++#'
+plugin_case P2247-run-cookie-samesite-missed T11 "$RLC" 's#if (a !~ /;samesite=/) nss++#if (0) nss++#'
+plugin_case P2248-run-cookie-all-rated T11 "$RLC" 's#if (nm !~ /(sess|sid|auth|token|jwt|login|remember|identity)/ || nm ~ /(csrf|xsrf)/) next#if (0) next#'
+plugin_case P2249-run-cookie-csrf-rated T11 "$RLC" 's# || nm ~ /(csrf|xsrf)/) next#) next#'
+plugin_case P2250-run-redirect-any-location T11 "$RLC" 's#if (tolower(v) ~ /^https:\\/\\//) f = 1#f = 1#'
+plugin_case P2251-run-redirect-on-http T11 "$RLC" 's#^  https://\*)$#  http*)#'
+plugin_case P2252-run-redirect-http-port-ignored T11 "$RLC" 's/reqat "http:\/\/\$HOSTPART\${HTTPPORT:+:\$HTTPPORT}"/reqat "http:\/\/$HOSTPART"/'
+plugin_case P2253-run-http-port-unchecked T11 "$RLC" 's/\*\[!0-9\]\*|0\*) bad "--http-port/nothing) bad "--http-port/'
+plugin_case P2254-run-login-flag-refused T11 "$RLC" 's/write|ai|login) ;;/write|ai) ;;/'
+plugin_case P2255-run-location-recorded T11 "$RLC" 's/row https-redirect GET \/ "\$ST" "\$d"/row https-redirect GET \/ "$ST" "$d;$(grep -i "^location" "$WORK\/hdr" | tr -d "\\r\\t")"/'
 mutant_group ascent-security-threat
 CTA="$SDEP/lib/check-threat-model.awk"
 CTS="$SDEP/check-threat-model.sh"
@@ -790,7 +879,12 @@ plugin_case P991-tm-outside-paths-found T11 "$CTS" 's/case "\$p" in \/\*|\*\.\.\
 plugin_case P992-live-table-drift T5 "$AGENT" 's/^| An open threat (SEC-T3) | Medium |$/| An open threat (SEC-T3) | Low |/'
 plugin_case P993-agent-cites-missing-live-step T9 "$AGENT" 's/(security-test Step 4)/(security-test Step 8)/'
 plugin_case P994-live-skill-wide-tools T4b "$STK" 's/^allowed-tools: Read, Grep, Glob, Bash(git ls-files:\*), Bash(git log:\*)$/allowed-tools: Read, Grep, Glob, Bash/'
-plugin_case P995-threat-skill-version-drift T3 "$TMK" 's/^version: 0\.5\.1$/version: 0.4.9/'
+plugin_case P995-threat-skill-version-drift T3 "$TMK" 's/^version: 0\.6\.1$/version: 0.4.9/'
+plugin_case P2257-threat-upload-type-prompt-gone T11 "$TMK" 's/ Uploads: is there a size cap and a type allow-list checked on the server, from the content and not the file name alone?//'
+plugin_case P2258-threat-upload-origin-prompt-gone T11 "$TMK" 's/ Uploads: are they served from another origin, or with `Content-Disposition: attachment`, never as pages of this site?//'
+plugin_case P2259-threat-upload-cap-prompt-gone T11 "$TMK" 's/ Uploads: is there a cap on size and on count, per user and in total?//'
+plugin_case P2260-threat-bot-spoofing-prompt-gone T11 "$TMK" 's/ Forms anyone can submit (sign-up, sign-in, contact): what stops a bot, and at what cost?//'
+plugin_case P2261-threat-bot-flood-prompt-gone T11 "$TMK" 's/ Forms anyone can submit: can a bot flood them (accounts, messages, sign-in attempts)?//'
 plugin_case P996-threat-skill-unregistered T13.3 docs/framework/OWNERSHIP.md '/^| `ascent-security` | skill | `threat-model` |$/d'
 plugin_case P997-live-family-unregistered T13.10 docs/framework/OWNERSHIP.md '/^| `SEC-L` | /d'
 plugin_case P998-live-skill-runs-scanners T11 "$STK" 's/Claude never runs `run-live-checks.sh`, ZAP, nuclei or dalfox against a target/Claude runs the checks/'
@@ -867,6 +961,7 @@ plugin_case P2037-rt-threshold-ignored T11 "$RTA" 's/NFIND++; if (sev_rank(sev) 
 plugin_case P2142-rt-errored-row-is-an-attack T11 "$RTA" 's/if (J\[p ".failureReason"\] == "2") {/if (0) {/'
 plugin_case P2143-rt-all-errored-unsaid T11 "$RTA" 's/NA\["SEC-R2"\] = NERR ?/NA["SEC-R2"] = 0 ?/'
 plugin_case P2144-rt-errored-rows-silent T11 "$RTA" 's/for (i = 1; i <= NE; i++) info/for (i = 1; i <= 0; i++) info/'
+plugin_case P2280-redteam-tier-param-renamed-back T11 "$RTA" 's/^function tier_of(path,/function tier_of(file,/'
 plugin_case P2038-rt-bad-waiver-accepted T11 "$CRT" "s/  \[ \$# -eq 3 \] || bad \"--waiver: expected/  true || bad \"--waiver: expected/"
 plugin_case P2039-rt-share-unchecked T11 "$CRT" 's/{ exit !(\$0 ~ \/^(0|1|0?\\\.\[0-9\]+|1\\\.0\*)\$\/) }/{ exit 0 }/'
 plugin_case P2040-rt-message-has-script-name T11 "$CRT" 's/^bad() { echo "check-redteam: \$1"/bad() { echo "check-redteam.sh: $1"/'
@@ -925,6 +1020,8 @@ plugin_case P897-accept-acceptor-exact T11 "$ACC" 's/ACC\[norm(al\[i\])\] = 1/AC
 plugin_case P898-accept-draft-checks-signature T11 "$ACC" '/^    if (DRAFT) continue$/d'
 plugin_case P899-accept-no-criteria-passes T11 "$ACC" 's/^  if (nrow == 0) {/  if (0) {/'
 plugin_case P900-accept-escaped-bar-splits T11 "$ACC" 's#gsub(/\\\\\\|/, "\\001", line); ##'
+plugin_case P2274-accept-today-env-ignored T11 "$ACC" 's/A_TODAY="\${ASCENT_TODAY:-\$(date +%Y-%m-%d)}"/A_TODAY="$(date +%Y-%m-%d)"/'
+plugin_case P2285-accept-today-unchecked T11 "$ACC" 's/  if (!real_date(TODAY)) { print "check-acceptance: ASCENT_TODAY/  if (0) { print "check-acceptance: ASCENT_TODAY/'
 plugin_case P901-acceptance-template-columns T11 "$DEL/skills/delivery-loop/references/acceptance-template.md" 's/| Accepted by | Accepted on |$/| Signed by | Accepted on |/'
 plugin_case P902-skill-claude-may-sign T11 "$DEL/skills/delivery-loop/SKILL.md" 's/Claude never fills either column, even when asked: say who must, and why\./Claude may fill them in when the operator says who accepted./'
 plugin_case P903-skill-done-skips-evidence T11 "$DEL/skills/delivery-loop/SKILL.md" 's/check-acceptance.sh" --draft --root \./check-acceptance.sh" --root ./'
@@ -984,6 +1081,8 @@ plugin_case P54-unset-target-rated-met T11 "$REVIEW" 's/unmeasured, never met/un
 plugin_case P55-review-carries-findings-over T11 "$REVIEW" '/^- \*\*Fresh evidence\.\*\*/d'
 plugin_case P56-deploy-report-path-only T11 "$DEPLOY" '/^- \*\*Everything in the report\.\*\*/d'
 plugin_case P57-deploy-cites-missing-step T11 "$DEPLOY" 's/architecture-review Step 0/architecture-review Step 9/'
+plugin_case P2262-deploy-bot-line-gone T11 "$DEPLOY" '/^\*\*Bot protection\.\*\*/d'
+plugin_case P2263-deploy-bot-price-from-memory T11 "$DEPLOY" 's/, and "free tier" where the provider has one, or "not estimated"/, with a typical monthly figure/'
 plugin_case P58-review-skips-client-secrets T11 "$REVIEW" 's/, and secrets in client code: search the served HTML and JavaScript and the templates for credential-like assignments/, and secrets in templates/'
 plugin_case P59-agent-secrets-only-when-published T11 "$ARC_AGENT" 's/a hit is High whether or not the page is published yet/a hit is High once the page is published/'
 plugin_case P60-review-drops-security-referral T11 "$REVIEW" 's/ Recommended next names `ascent-security` whenever any item is marked `→ ascent-security`\.//'
@@ -1326,6 +1425,21 @@ plugin_case P126-iac-env-file-in-image T11 "$OPI" 's/fail("S8", "High", FN ":" d
 plugin_case P127-iac-password-not-secret T11 "$OPI" 's/return l ~ \/(password|passwd/return l ~ \/(xpassword|passwd/'
 plugin_case P128-iac-manual-not-compared T11 "$OPI" 's/if (nm > 0) fail("S10"/if (0) fail("S10"/'
 plugin_case P129-iac-severity-off-table T11 "$OPI" 's/fail("S6", "Low"/fail("S6", "Info"/'
+plugin_case P2210-iac-s11-tf-unchecked T11 "$OPI" 's/if (tfB == "resource" \&\& (tfT in EKEY)) {/if (0) {/'
+plugin_case P2211-iac-s11-cfn-unchecked T11 "$OPI" 's/    if (rtype in CKEY) { CHK/    if (0) { CHK/'
+plugin_case P2212-iac-s11-tf-false-read-as-set T11 "$OPI" 's/tfEnc = (trim(v) ~ /tfEnc = (0 \&\& trim(v) ~ /'
+plugin_case P2213-iac-s11-cfn-false-read-as-set T11 "$OPI" 's/cEnc = (tolower(YV) ~ /cEnc = (0 \&\& tolower(YV) ~ /'
+plugin_case P2214-iac-s11-nested-key-counts T11 "$OPI" 's/if ((pre == 1 || one) \&\& (tfT in EKEY)/if ((tfT in EKEY)/'
+plugin_case P2215-iac-s11-tf-severity-off-table T11 "$OPI" 's/fail("S11", "High", FN ":" tfL/fail("S11", "Medium", FN ":" tfL/'
+plugin_case P2216-iac-s11-cfn-severity-off-table T11 "$OPI" 's/fail("S11", "High", FN ":" itemL/fail("S11", "Medium", FN ":" itemL/'
+plugin_case P2217-iac-s11-s3-included T11 "$OPI" 's/EKEY\["aws_ebs_volume"\] = /EKEY["aws_s3_bucket"] = EKEY["aws_ebs_volume"] = /'
+plugin_case P2218-iac-s11-dynamodb-included T11 "$OPI" 's/EKEY\["aws_ebs_volume"\] = /EKEY["aws_dynamodb_table"] = EKEY["aws_ebs_volume"] = /'
+plugin_case P2219-iac-s11-not-printed T11 "$OPI" 's/for (j = 1; j <= 11; j++) {/for (j = 1; j <= 10; j++) {/'
+plugin_case P2220-iac-s11-ebs-default-unnamed T11 "$OPI" 's/ (unless EBS encryption by default is on for the account, which the IaC does not show)//'
+plugin_case P2221-iac-s11-cfn-key-reset-dropped T11 "$OPI" 's/noecho = 0; cEnc = -1; cInh = 0; rtype/noecho = 0; cInh = 0; rtype/'
+plugin_case P2267-iac-s11-cfn-member-rated T11 "$OPI" 's/if (cEnc != 1 \&\& !cInh) fail(/if (cEnc != 1) fail(/'
+plugin_case P2268-iac-s11-tf-replica-rated T11 "$OPI" 's/if (tfEnc != 1 \&\& !tfInh) fail(/if (tfEnc != 1) fail(/'
+plugin_case P2269-iac-s11-cfn-false-case-sensitive T11 "$OPI" 's/cEnc = (tolower(YV) ~ /cEnc = (YV ~ /'
 plugin_case P162-blueprint-latest-image T11 "$OPB/compose.yml" 's/nginx:1.27.2-alpine/nginx:latest/'
 plugin_case P163-blueprint-echoes-token T11 "$OPB/ops-script-template.sh" 's/read -rs -p "Registry token/read -r -p "Registry token/'
 plugin_case P164-blueprint-rotation-dropped T11 "$OPB/secure-parameters.yaml" '/^  DatabaseSecretRotation:$/,/^$/d'
@@ -1733,7 +1847,7 @@ plugin_case P1039-adr-template-read T11 "$ADS" 's/ \&\& ! printf .%s\\n. "\$b" |
 CDD="$ADRP/scripts/check-decision-drift.sh"
 plugin_case P1040-drift-forbid-ok T11 "$CDD" 's/fail C1 Medium "\$loc"/true C1 Medium "$loc"/'
 plugin_case P1041-drift-under-ignored T11 "$CDD" 's/if (n == 0) { print; next }/print; next/'
-plugin_case P1042-drift-cap-removed T11 "$CDD" 's/head -20)/head -1000)/'
+plugin_case P1042-drift-cap-removed T11 "$CDD" 's/awk '\''NR <= 20'\'')/awk '\''NR <= 1000'\'')/'
 plugin_case P1043-drift-adr-folder-searched T11 "$CDD" 's/(d == "\/" || index(\$0, d) != 1)/1/'
 plugin_case P1044-drift-binary-searched T11 "$CDD" 's/grep -IHnE/grep -aHnE/'
 plugin_case P1045-drift-require-ok T11 "$CDD" 's/\[ -e "\$p" \] || fail C2/[ -e "$p" ] || true C2/'
@@ -1744,10 +1858,13 @@ plugin_case P1049-drift-ignored-searched T11 "$CDD" 's/--others --exclude-standa
 plugin_case P1050-drift-bad-regex-ok T11 "$CDD" 's/\[ "\$r" -le 1 \] || bad/[ "$r" -le 1 ] || true/'
 plugin_case P1051-drift-prototype-rated T11 "$CDD" 's/if \[ "\$MATURITY" = prototype \]; then NOTES=/if false; then NOTES=/'
 plugin_case P1052-drift-exit-zero T11 "$CDD" 's/^\[ "\$NFAIL" -eq 0 \]$/true/'
+plugin_case P2270-drift-procsub-back T11 "$CDD" 's/done <<< "\$ALIST"$/done < <(adrs_in "$DIR")/'
+plugin_case P2271-drift-head-back T11 "$CDD" 's/| awk '\''NR <= 20'\'')/| head -20)/'
+plugin_case P2272-adrs-head-back T11 "$CAS" 's/| awk '\''NR == 1'\'')/| head -1)/'
 plugin_case P1053-dec-table-drift T5 "$DRV" 's/(DEC-S5) | Medium |$/(DEC-S5) | Low |/'
 plugin_case P1054-dec-agent-cites-missing-step T9 "$DRV" 's/(adr-check Step 2, by reading)/(adr-check Step 9, by reading)/'
 plugin_case P1055-adr-write-wide-tools T4b "$ADW" 's/^allowed-tools: Read, Grep, Glob, Bash(git ls-files:\*), Bash(git log:\*)$/allowed-tools: Read, Grep, Glob, Write/'
-plugin_case P1056-adr-skill-version-drift T3 "$ADK" 's/^version: 0\.1\.2$/version: 0.1.1/'
+plugin_case P1056-adr-skill-version-drift T3 "$ADK" 's/^version: 0\.1\.3$/version: 0.1.2/'
 plugin_case P1057-adr-skill-unregistered T13.3 docs/framework/OWNERSHIP.md '/^| `ascent-adr` | skill | `decision-drift` |$/d'
 plugin_case P1058-dec-family-unregistered T13.10 docs/framework/OWNERSHIP.md '/^| `DEC-C` | /d'
 plugin_case P1059-dec-rule-severity-drift T11 "$ADRP/references/decision-rules.md" 's/^| DEC-S7 | Low |/| DEC-S7 | Medium |/'
@@ -2065,28 +2182,31 @@ plugin_case P1630-contract-map-never-continued T11 "$GCA" 's/closer = (v ~ \/^\\
 plugin_case P1631-contract-nested-map-is-text T11 "$GCA" 's/if (k > 1) value(path "\." unquote/if (k > 1) emit(path "." unquote/'
 plugin_case P1632-contract-map-in-list-is-text T11 "$GCA" 's/for (i = 1; i <= n; i++) value(path "\[" (i - 1) "\]", P\[i\])/for (i = 1; i <= n; i++) emit(path "[" (i - 1) "]", P[i])/'
 
-mutant_group ascent-governance-adapters
+# split in three for the 25-minute CI limit (v0.4.31); a control tied to one
+# checker carries ADAPTS=, which narrows its fast-mode test-adapters run
+mutant_group ascent-governance-adapters-1
 GAA="$GOVP/scripts/lib/adapt.awk"
-plugin_case P1319-adapt-env-no-git-dropped T11 "$GAD" '/^ascent-security\/check-env[[:space:]]--no-git[[:space:]]/d'
-plugin_case P1320-adapt-deps-waived-dropped T11 "$GAD" '/^ascent-security\/check-dependencies[[:space:]]--waived[[:space:]]/d'
-plugin_case P1321-adapt-deps-pinning-other-key T11 "$GAD" 's/ops\.version_pinning/security.dependencies.pinning/'
-plugin_case P1322-adapt-threat-endpoints-dropped T11 "$GAD" '/^ascent-security\/check-threat-model[[:space:]]--endpoint[[:space:]]/d'
-plugin_case P1323-adapt-threat-model-path-fixed T11 "$GAD" 's/security\.threat_model\.path/-/'
-plugin_case P1324-adapt-ux-flows-dropped T11 "$GAD" '/^ascent-ux\/check-flow-integrity[[:space:]]--flow[[:space:]]/d'
-plugin_case P1325-adapt-docs-personas-dropped T11 "$GAD" '/^ascent-docs\/check-docs[[:space:]]--persona[[:space:]]/d'
-plugin_case P1326-adapt-docs-option-renamed T11 "$GAD" 's/--marker-days/--stale-days/'
-plugin_case P1327-adapt-acceptance-acceptors-dropped T11 "$GAD" '/^ascent-delivery\/check-acceptance[[:space:]]--acceptor[[:space:]]/d'
-plugin_case P1328-adapt-drills-alerts-dropped T11 "$GAD" '/^ascent-ops\/check-drills[[:space:]]--alert[[:space:]]/d'
-plugin_case P1329-adapt-drills-rto-from-ops T11 "$GAD" 's/architecture\.quality_targets\.rto/ops.rto/'
-plugin_case P1330-adapt-evidence-reports-dropped T11 "$GAD" '/^ascent-quality\/check-test-evidence[[:space:]]--report[[:space:]]/d'
-plugin_case P1331-adapt-adrs-acknowledge-dropped T11 "$GAD" '/^ascent-adr\/check-adrs[[:space:]]--acknowledge[[:space:]]/d'
-plugin_case P1332-adapt-adrs-acknowledge-colon T11 "$GAD" 's/{adr}={commit}/{adr}:{commit}/'
-T11_FORCE=ascent-governance plugin_case P1333-adapt-checker-option-renamed T11 plugins/ascent-docs/scripts/check-docs.sh 's/^\(# Usage: .*\)\[--marker-days N\]/\1[--stale-days N]/'
+ADAPTS=ascent-security/check-env plugin_case P1319-adapt-env-no-git-dropped T11 "$GAD" '/^ascent-security\/check-env[[:space:]]--no-git[[:space:]]/d'
+ADAPTS=ascent-security/check-dependencies plugin_case P1320-adapt-deps-waived-dropped T11 "$GAD" '/^ascent-security\/check-dependencies[[:space:]]--waived[[:space:]]/d'
+ADAPTS=ascent-security/check-dependencies plugin_case P1321-adapt-deps-pinning-other-key T11 "$GAD" 's/ops\.version_pinning/security.dependencies.pinning/'
+ADAPTS=ascent-security/check-threat-model plugin_case P1322-adapt-threat-endpoints-dropped T11 "$GAD" '/^ascent-security\/check-threat-model[[:space:]]--endpoint[[:space:]]/d'
+ADAPTS=ascent-security/check-threat-model plugin_case P1323-adapt-threat-model-path-fixed T11 "$GAD" 's/security\.threat_model\.path/-/'
+ADAPTS=ascent-ux/check-flow-integrity plugin_case P1324-adapt-ux-flows-dropped T11 "$GAD" '/^ascent-ux\/check-flow-integrity[[:space:]]--flow[[:space:]]/d'
+ADAPTS=ascent-docs/check-docs plugin_case P1325-adapt-docs-personas-dropped T11 "$GAD" '/^ascent-docs\/check-docs[[:space:]]--persona[[:space:]]/d'
+ADAPTS=ascent-docs/check-docs plugin_case P1326-adapt-docs-option-renamed T11 "$GAD" 's/--marker-days/--stale-days/'
+ADAPTS=ascent-delivery/check-acceptance plugin_case P1327-adapt-acceptance-acceptors-dropped T11 "$GAD" '/^ascent-delivery\/check-acceptance[[:space:]]--acceptor[[:space:]]/d'
+ADAPTS=ascent-ops/check-drills plugin_case P1328-adapt-drills-alerts-dropped T11 "$GAD" '/^ascent-ops\/check-drills[[:space:]]--alert[[:space:]]/d'
+ADAPTS=ascent-ops/check-drills plugin_case P1329-adapt-drills-rto-from-ops T11 "$GAD" 's/architecture\.quality_targets\.rto/ops.rto/'
+ADAPTS=ascent-quality/check-test-evidence plugin_case P1330-adapt-evidence-reports-dropped T11 "$GAD" '/^ascent-quality\/check-test-evidence[[:space:]]--report[[:space:]]/d'
+ADAPTS=ascent-adr/check-adrs plugin_case P1331-adapt-adrs-acknowledge-dropped T11 "$GAD" '/^ascent-adr\/check-adrs[[:space:]]--acknowledge[[:space:]]/d'
+ADAPTS=ascent-adr/check-adrs plugin_case P1332-adapt-adrs-acknowledge-colon T11 "$GAD" 's/{adr}={commit}/{adr}:{commit}/'
+T11_FORCE=ascent-governance ADAPTS=ascent-docs/check-docs plugin_case P1333-adapt-checker-option-renamed T11 plugins/ascent-docs/scripts/check-docs.sh 's/^\(# Usage: .*\)\[--marker-days N\]/\1[--stale-days N]/'
 plugin_case P1334-adapt-empty-scalar-given T11 "$GAA" 's/if (kind == "scalar") { v = field(key); if (v != "") {/if (kind == "scalar") { v = field(key); if (1) {/'
 plugin_case P1335-adapt-nested-list-first-index-only T11 "$GAA" 's/^function star(k) { gsub(/function star(k) { sub(/'
 plugin_case P1336-adapt-csv-joined-by-space T11 "$GAA" 's/s = s (i > 1 ? "," : "") V\[i\]/s = s (i > 1 ? " " : "") V[i]/'
 plugin_case P1337-adapt-empty-list-field-no-dash T11 "$GAA" 's/out = out (v == "" ? "-" : v)/out = out v/'
 plugin_case P1338-adapt-flag-text-always T11 "$GAA" 's/if (v == "true" || v == "yes") out = out substr(tok, q + 1)/out = out substr(tok, q + 1)/'
+mutant_group ascent-governance-adapters-2
 plugin_case P1339-adapt-missing-field-not-reported T11 "$GAA" 's/if (MISSING != "") print "E\\t" e " has no "/if (0) print "E\\t" e " has no "/'
 plugin_case P1340-adapt-missing-list-field-accepted T11 "$GAA" 's/if (v == "" \&\& MISSING == "") MISSING = k$/if (0) MISSING = k/'
 plugin_case P1341-adapt-first-entry-only T11 "$GAA" 's/^    for (m = 0; ; m++) {  /    for (m = 0; m < 1; m++) {  /'
@@ -2107,6 +2227,7 @@ plugin_case P1355-each-records-before-launch-run T11 "$GCS" 's/\[ -n "\$since" \
 plugin_case P1356-each-same-day-record-skipped T11 "$GCS" 's/\[ "\${b:0:10}" \\< "\$since" \] \&\& continue/[ ! "${b:0:10}" \\> "$since" ] \&\& continue/'
 plugin_case P1357-each-any-environments-launch T11 "$GCS" 's/^for f in "\$LAUNCH_DIR"\/\[0-9\].*-"\$ENVNAME"\.md; do$/for f in "$LAUNCH_DIR"\/*.md; do/'
 plugin_case P1358-each-unsigned-launch-counts T11 "$GCS" 's/^  \[ "\$s" != - \] \&\& { \[ "\$v" = GO \]/  { [ "$v" = GO ]/'
+mutant_group ascent-governance-adapters-3
 plugin_case P1359-each-nogo-launch-counts T11 "$GCS" 's/ \&\& { \[ "\$v" = GO \] || \[ "\$v" = "GO WITH CONDITIONS" \]; } \&\& realdate/ \&\& realdate/'
 plugin_case P1360-each-future-launch-counts T11 "$GCS" 's/ \&\& realdate "\$d" \&\& \[ ! "\$d" \\> "\$TODAY" \] \&\& SIGNED_ON=/ \&\& realdate "$d" \&\& SIGNED_ON=/'
 plugin_case P1361-each-unreal-launch-date-counts T11 "$GCS" 's/ \&\& realdate "\$d" \&\& \[ ! "\$d" \\> "\$TODAY" \] \&\& SIGNED_ON=/ \&\& [ ! "$d" \\> "$TODAY" ] \&\& SIGNED_ON=/'
@@ -2124,8 +2245,8 @@ plugin_case P1612-each-usage-error-drops-with-failure T11 "$GCS" 's/; then \[ -n
 plugin_case P1633-each-failure-hidden-by-usage-error T11 "$GCS" 's/^    \[ -z "\$failed" \] || item check GOV-L1/    [ -n "$unread" ] || item check GOV-L1/'
 plugin_case P1704-each-exit-2-always-unread T11 "$GCS" 's/^      2) if own_usage "\$T\/run.out" "\$name"; then/      2) if :; then/'
 plugin_case P1705-each-own-usage-wrong-name T11 "$GCS" 's/^  name="\${name%\.sh}"$/  :/'
-T11_FORCE=ascent-governance plugin_case P1706-adapt-checker-usage-unnamed T11 plugins/ascent-docs/scripts/check-docs.sh 's/^    -\*) bad "unknown option \$1" ;;$/    -*) echo "unknown option $1" >\&2; exit 2 ;;/'
-T11_FORCE=ascent-governance plugin_case P1711-adapt-checker-value-error-unnamed T11 plugins/ascent-ops/scripts/check-drills.sh 's/|| bad "--rto and --rpo are durations such as 4h, 30m or 1h30m, got .\$t."$/|| { echo "--rto: bad duration" >\&2; exit 2; }/'
+T11_FORCE=ascent-governance ADAPTS=ascent-docs/check-docs plugin_case P1706-adapt-checker-usage-unnamed T11 plugins/ascent-docs/scripts/check-docs.sh 's/^    -\*) bad "unknown option \$1" ;;$/    -*) echo "unknown option $1" >\&2; exit 2 ;;/'
+T11_FORCE=ascent-governance ADAPTS=ascent-ops/check-drills plugin_case P1711-adapt-checker-value-error-unnamed T11 plugins/ascent-ops/scripts/check-drills.sh 's/|| bad "--rto and --rpo are durations such as 4h, 30m or 1h30m, got .\$t."$/|| { echo "--rto: bad duration" >\&2; exit 2; }/'
 plugin_case P1634-each-crash-is-a-usage-error T11 "$GCS" 's/^      \*) if worse High "\$fsev"; then failed="\$f: its checker exited \$rc without finishing"; fsev=High; fi ;;$/      *) [ -n "$unread" ] || unread="$f: its checker exited $rc without finishing" ;;/'
 mutant_group ascent-governance-waivers
 GAU="$GOVP/scripts/lib/audit.awk"
@@ -2470,8 +2591,8 @@ plugin_case P1994-gov-prod-floor-no-evidence T11 "$GAU" 's/ ascent-ai\/check-ai-
 plugin_case P1995-gov-prod-floor-no-ai-review T11 "$GAU" 's/ quality-review ai-review; do/ quality-review; do/'
 plugin_case P1996-gov-item-runs-unnamed T11 "$GAU" 's/judge "\$c" "\$c \[\$n\]"/judge "$c" "$c"/'
 plugin_case P1997-gov-no-application-passes T11 "$GAU" 's/\[ "\$total" -gt 0 \] || { item check GOV-L2/[ "$total" -gt 0 ] || { return 0; item check GOV-L2/'
-plugin_case P1998-gov-ai-design-row-missing T11 "$GAA" '/^ascent-ai\/check-ai-design.--design.itemfmt/d'
-plugin_case P1999-gov-retrieval-targets-row-missing T11 "$GAA" '/^ascent-ai\/check-ai-evidence.--retrieval-target/d'
+ADAPTS=ascent-ai/check-ai-design plugin_case P1998-gov-ai-design-row-missing T11 "$GAA" '/^ascent-ai\/check-ai-design.--design.itemfmt/d'
+ADAPTS=ascent-ai/check-ai-evidence plugin_case P1999-gov-retrieval-targets-row-missing T11 "$GAA" '/^ascent-ai\/check-ai-evidence.--retrieval-target/d'
 mutant_group ascent-governance-ai-3
 plugin_case P2000-gov-detect-given-no-roots T11 "$GAU" 's/APPROOTS+=(--app "\$n=\$r")/:/'
 plugin_case P2001-gov-implicit-app-root-wrong T11 "$GAU" "s/printf 'ai.applications\[0\].name\\\\t%s\\\\t0\\\\nai.applications\[0\].root\\\\t.\\\\t0\\\\n'/printf 'ai.applications[0].name\\\\t%s\\\\t0\\\\n'/"
@@ -2481,16 +2602,21 @@ plugin_case P2004-gov-when-always T11 "$GAD" 's/else if (kind == "when") { if (f
 plugin_case P2005-gov-threat-model-not-for-ai T11 "$GAU" 's/ || chas security.endpoints || \[ "\$HAS_AI" -eq 1 \] ;;/ || chas security.endpoints ;;/'
 plugin_case P2006-gov-redteam-always T11 "$GAU" 's/    ascent-security\/check-redteam) \[ "\$HAS_AI" -eq 1 \] ;;/    ascent-security\/check-redteam) true ;;/'
 plugin_case P2007-gov-prod-floor-no-redteam T11 "$GAU" 's/ ascent-ai\/check-ai-runtime ascent-security\/check-redteam; do/ ascent-ai\/check-ai-runtime; do/'
-plugin_case P2008-gov-threat-model-ai-row-missing T11 "$GAA" '/^ascent-security\/check-threat-model.--ai.when/d'
-plugin_case P2009-gov-redteam-waiver-row-missing T11 "$GAA" '/^ascent-security\/check-redteam.--waiver/d'
-plugin_case P2052-gov-redteam-medium-hidden T11 "$GAA" '/^ascent-security\/check-redteam.--threshold/d'
-plugin_case P2053-gov-ai-design-threshold-dropped T11 "$GAA" '/^ascent-ai\/check-ai-design.--threshold/d'
-plugin_case P2054-gov-ai-evidence-threshold-dropped T11 "$GAA" '/^ascent-ai\/check-ai-evidence.--threshold/d'
-plugin_case P2055-gov-ai-runtime-threshold-dropped T11 "$GAA" '/^ascent-ai\/check-ai-runtime.--threshold/d'
+ADAPTS=ascent-security/check-threat-model plugin_case P2008-gov-threat-model-ai-row-missing T11 "$GAA" '/^ascent-security\/check-threat-model.--ai.when/d'
+ADAPTS=ascent-security/check-redteam plugin_case P2009-gov-redteam-waiver-row-missing T11 "$GAA" '/^ascent-security\/check-redteam.--waiver/d'
+ADAPTS=ascent-security/check-redteam plugin_case P2052-gov-redteam-medium-hidden T11 "$GAA" '/^ascent-security\/check-redteam.--threshold/d'
+ADAPTS=ascent-ai/check-ai-design plugin_case P2053-gov-ai-design-threshold-dropped T11 "$GAA" '/^ascent-ai\/check-ai-design.--threshold/d'
+ADAPTS=ascent-ai/check-ai-evidence plugin_case P2054-gov-ai-evidence-threshold-dropped T11 "$GAA" '/^ascent-ai\/check-ai-evidence.--threshold/d'
+ADAPTS=ascent-ai/check-ai-runtime plugin_case P2055-gov-ai-runtime-threshold-dropped T11 "$GAA" '/^ascent-ai\/check-ai-runtime.--threshold/d'
 plugin_case P2056-gov-fmt-clobbers-item T11 "$GAD" 's/e = key "\[" m "\]"; seen = 0/item = key "[" m "]"; e = item; seen = 0/'
 plugin_case P2188-gov-a1-orphans-joined-with-spaces T11 "$GAU" 's/NR > 1 { printf ", " } { printf "%s", \$0 }/NR > 1 { printf " " } { printf "%s", $0 }/'
 plugin_case P2189-gov-a1-orphan-path-split T11 "$GAU" 's/NR > 1 { printf ", " } { printf "%s", \$0 }/NR > 1 { printf ", " } { gsub(\/ \/, ", "); printf "%s", $0 }/'
-plugin_case P2190-gov-rejected-tier-dir-passed T11 "$GAU" 's/ADAPT_SKIP=--tier-record ;; esac/ADAPT_SKIP= ;; esac/'
+plugin_case P2190-gov-rejected-tier-dir-passed T11 "$GAU" 's/then ADAPT_SKIP=--tier-record; fi/then ADAPT_SKIP=; fi/'
+plugin_case P2275-gov-outside-absolute-dropped T11 "$GAU" 's#in /\*|\.\.|#in ..|#'
+plugin_case P2276-gov-outside-inner-dotdot-dropped T11 "$GAU" 's#|\*/\.\.|\*/\.\./\*) return 0#|*/..) return 0#'
+plugin_case P2277-gov-outside-bare-dotdot-dropped T11 "$GAU" 's#in /\*|\.\.|\.\./\*#in /*|../*#'
+plugin_case P2278-gov-outside-trailing-dotdot-dropped T11 "$GAU" 's#|\.\./\*|\*/\.\.|#|../*|#'
+plugin_case P2279-gov-outside-records-read T11 "$GAU" 's#^if outside_repo "\$AI_TIER_DIR"; then#if false; then#'
 plugin_case P2191-gov-skipopt-ignored T11 "$GAD" '/if (skipopt != "" \&\& opt == skipopt) next/d'
 plugin_case P2192-gov-skipopt-not-passed T11 "$GAU" 's/ -v skipopt="\${ADAPT_SKIP:-}"//'
 
@@ -2832,6 +2958,9 @@ plugin_case P2084-cr-reviews-formatting T11 "$CRV" 's/ Formatting, and anything 
 plugin_case P2085-lenses-allow-posting T11 "$LNS3" '/^\*\*Never let a review write\.\*\*/d'
 plugin_case P2086-lenses-fallback-no-intent T11 "$LNS3" 's/> Lens: code review, in seven passes\. \*\*Intent:\*\*/> Lens: code review, in seven passes. Intent:/'
 plugin_case P2087-lenses-fallback-no-maintainability T11 "$LNS3" 's/ \*\*Maintainability:\*\*/ Maintainability:/'
+plugin_case P2264-lenses-mass-assignment-gone T11 "$LNS3" 's/ Can a request set fields it should not, such as a role, an owner or a price (mass assignment)? Is the accepted input an allow-list?//'
+plugin_case P2265-lenses-validation-gone T11 "$LNS3" 's/ Is every input validated on the server against a schema (type, length, range, format), not only in the browser?//'
+plugin_case P2266-lenses-trimmed-response-gone T11 "$LNS3" 's/ Does each response return only the fields the caller needs, not the whole record[^)]*)?//'
 plugin_case P2088-hook-no-mcp-matcher T11 "$DEL3/hooks/hooks.json" 's/"matcher": "mcp__\.\*",/"matcher": "mcp__none",/'
 plugin_case P2089-hook-mcp-runs-other-script T11 "$DEL3/hooks/hooks.json" '/"matcher": "mcp__/,$s|hooks/operator-boundary.sh|hooks/other.sh|'
 plugin_case P2090-skill-paid-compute-dropped T11 "$DEL3/skills/delivery-loop/SKILL.md" '/^- \*\*Claude NEVER starts paid compute\*\*/d'
@@ -2873,9 +3002,9 @@ plugin_case P2177-hook-runner-uv-not-stripped T11 "$HOOK3" 's@if (has(" uv poetr
 plugin_case P2178-hook-runner-uv-tool-not-stripped T11 "$HOOK3" 's@else if ((w == "uv" \&\& SW\[j\] == "tool") ||@else if ((0) ||@'
 plugin_case P2179-hook-runner-poetry-pdm-pipenv-missed T11 "$HOOK3" 's@if (has(" uv poetry pdm pipenv hatch ", w)) {@if (has(" uv hatch ", w)) {@'
 plugin_case P2180-hook-runner-hatch-missed T11 "$HOOK3" 's@if (has(" uv poetry pdm pipenv hatch ", w)) {@if (has(" uv poetry pdm pipenv ", w)) {@'
-plugin_case P2181-hook-runner-options-unskipped T11 "$HOOK3" 's@^      while (k <= SN \&\& SW\[k\] ~ /^-/ \&\& SW\[k\] != "--") {$@      while (0) {@'
+plugin_case P2181-hook-runner-options-unskipped T11 "$HOOK3" 's@^      while (k <= SN \&\& (SW\[k\] ~ /^-/ || (w == "hatch" \&\& SW\[k\] ~ /^\\+/)) \&\& SW\[k\] != "--") {$@      while (0) {@'
 plugin_case P2182-hook-runner-option-values-unskipped T11 "$HOOK3" 's@ --from -C -P --venv @ --from --venv @'
-plugin_case P2183-hook-hatch-global-options-unskipped T11 "$HOOK3" 's@^          " -e --env -p --project --data-dir --cache-dir --config "$@          " "@'
+plugin_case P2183-hook-hatch-global-options-unskipped T11 "$HOOK3" 's@(w == "hatch") ? " -e --env -p --project --data-dir --cache-dir --config " : ""@(w == "hatch") ? " " : ""@'
 plugin_case P2184-hook-hatch-env-prefix-kept T11 "$HOOK3" '/if (w == "hatch" \&\& k <= SN \&\& SW\[k\] ~ /d'
 plugin_case P2185-hook-mcp-read-last-blocked T11 "$HOOK3" 's@  if (has(" read get list search ", last) \&\& !has(@  if (0 \&\& !has(@'
 plugin_case P2186-hook-mcp-write-verb-read-allowed T11 "$HOOK3" 's@ lock unlock edit write ", verb)) return ""@ lock unlock edit write ", verb) || 1) return ""@'
@@ -2887,6 +3016,15 @@ plugin_case P2197-hook-uv-tool-version-kept T11 "$HOOK3" 's@^      if (tl \&\& k
 plugin_case P2198-hook-run-module-equals-unread T11 "$HOOK3" '/if (SW\[k\] ~ \/^--module=.\/) { SW\[k\] = substr(SW\[k\], 10); break }/d'
 plugin_case P2199-hook-run-exclude-newer-unskipped T11 "$HOOK3" 's@ --exclude-newer --resolution@ --resolution@'
 plugin_case P2200-hook-run-short-index-unskipped T11 "$HOOK3" 's@ --index-url -i --extra-index-url@ --index-url --extra-index-url@'
+plugin_case P2281-hook-hatch-publish-allowed T11 "$HOOK3" 's@return (POS\[1\] == "publish") ? dep("hatch publish") : ""@return ""@'
+plugin_case P2282-hook-pdm-publish-allowed T11 "$HOOK3" 's@return (POS\[1\] == "publish") ? dep("pdm publish") : ""@return ""@'
+plugin_case P2283-hook-publish-directory-unskipped T11 "$HOOK3" 's@(w == "uv") ? " --directory --project@(w == "uv") ? " --project@'
+plugin_case P2284-hook-hatch-plus-selector-unskipped T11 "$HOOK3" 's@ || (w == "hatch" \&\& SW\[k\] ~ /^\\+/))@)@'
+plugin_case P2286-hook-uv-insecure-host-unskipped T11 "$HOOK3" 's@ --python-preference --allow-insecure-host " : @ --python-preference " : @'
+plugin_case P2287-hook-hatch-data-dir-unskipped T11 "$HOOK3" 's@ -p --project --data-dir --cache-dir@ -p --project --cache-dir@'
+plugin_case P2288-hook-pdm-config-unskipped T11 "$HOOK3" 's@(w == "pdm") ? " -c --config -p --project "@(w == "pdm") ? " -p --project "@'
+plugin_case P2289-hook-poetry-project-unskipped T11 "$HOOK3" 's@(w == "poetry") ? " -C --directory -P --project "@(w == "poetry") ? " -C --directory "@'
+plugin_case P2290-hook-publish-runner-opts-unused T11 "$HOOK3" 's@positionals(k, runner_opts(b) " --index@positionals(k, " --index@'
 mutant_group ownership
 T11_FORCE=none
 OWN=docs/framework/OWNERSHIP.md
@@ -2921,13 +3059,13 @@ plugin_case P225-lens-dropped-in-skill T13.8 "$DLS/SKILL.md" '/^| Architecture a
 plugin_case P226-lens-order-in-reference T13.8 "$DLS/references/review-lenses.md" 's/`ascent-ux:ux-reviewer`, `design:accessibility-review`/`design:accessibility-review`, `ascent-ux:ux-reviewer`/'
 plugin_case P227-lens-dropped-in-readme T13.8 plugins/ascent-delivery/README.md '/^| UX and navigation | /d'
 plugin_case P228-lens-provider-unregistered T13.8 "$OWN" 's/^| `ascent-architecture` | agent | `architecture-reviewer` |$/| `ascent-architecture` | agent | `architecture-critic` |/'
-plugin_case P229-readme-version-stale T13.9 README.md 's#^| \[`ascent-ops`\](plugins/ascent-ops/README.md) | 0.3.2 |#| [`ascent-ops`](plugins/ascent-ops/README.md) | 0.3.1 |#'
+plugin_case P229-readme-version-stale T13.9 README.md 's#^| \[`ascent-ops`\](plugins/ascent-ops/README.md) | 0.4.0 |#| [`ascent-ops`](plugins/ascent-ops/README.md) | 0.3.2 |#'
 plugin_case P230-pillars-unknown-plugin T13.9 docs/framework/PILLARS.md 's/^\(| Change safety | `ascent-ops` (`runbook-check`)\); `ascent-delivery` |/\1; `ascent-delivry` |/'
 plugin_case P231-pillars-unknown-component T13.9 docs/framework/PILLARS.md 's/| Change safety | `ascent-ops` (`runbook-check`)/| Change safety | `ascent-ops` (`runbook-checks`)/'
 plugin_case P232-rule-cell-unqualified T13.10 plugins/ascent-ops/references/secure-config-rules.md 's/^| OPS-S1 | High |/| S1 | High |/'
 plugin_case P233-script-header-unqualified T13.10 plugins/ascent-architecture/scripts/check-cfn-static-site.sh 's/^#   ARC-C8  High /#   C8  High /'
 plugin_case P234-prefix-unregistered T13.10 plugins/ascent-ux/references/contract-template.yml 's/^  direction: UX-D1 /  direction: UX-Q1 /'
-plugin_case P791-map-version-stale T13.11 docs/framework/CAPABILITY-MAP.md 's/^| `ascent-ops` | Plugin · 5 skills, 1 agent | 0.3.2 |/| `ascent-ops` | Plugin · 5 skills, 1 agent | 0.3.1 |/'
+plugin_case P791-map-version-stale T13.11 docs/framework/CAPABILITY-MAP.md 's/^| `ascent-ops` | Plugin · 5 skills, 1 agent | 0.4.0 |/| `ascent-ops` | Plugin · 5 skills, 1 agent | 0.3.2 |/'
 plugin_case P792-map-skill-count-stale T13.11 docs/framework/CAPABILITY-MAP.md 's/^| `ascent-ux` | Plugin · 5 skills, 1 agent |/| `ascent-ux` | Plugin · 4 skills, 1 agent |/'
 plugin_case P793-map-heading-stale T13.11 docs/framework/CAPABILITY-MAP.md 's/^### `ascent-quality` 0.2.2 ·/### `ascent-quality` 0.2.1 ·/'
 plugin_case P794-map-parent-version-stale T13.11 docs/framework/CAPABILITY-MAP.md 's/ 28 embedded skills | [0-9.]* |/ 28 embedded skills | 0.0.1 |/'
@@ -3059,6 +3197,13 @@ T14_SELFTEST=1 plugin_case P1709-mutant-fault-env-allowed T14.G19 "$MUTH" 's/^if
 T14_SELFTEST=1 plugin_case P1710-mutant-fault-line-allowed T14.G19 "$MUTH" 's/)\*MUTANT_(FULL|FAULT)=\/ {$/)*MUTANT_FULL=\/ {/'
 T14_SELFTEST=1 plugin_case P1696-order-write-private T14.G20 "$MORD" 's/^  chmod 644 "\$tmp"; mv "\$tmp" "\$ord"$/  mv "$tmp" "$ord"/'
 T14_SELFTEST=1 plugin_case P1697-order-write-no-controls T14.G20 "$MORD" 's/\$3 == "T11" { print \$2 }/$3 == "T99" { print $2 }/'
+T14_SELFTEST=1 plugin_case P2273-t11-fail-line-cut-short T14.G21 "$GATEP" 's/| cut -c1-400 |/| cut -c1-100 |/'
+T14_SELFTEST=1 plugin_case P2291-adapters-filter-ignored T14.G22 tests/plugins/ascent-governance/test-adapters.sh 's/^ONLY="\${ASCENT_ADAPTER_ONLY:-}"$/ONLY=""/'
+T14_SELFTEST=1 plugin_case P2292-adapts-passed-in-full-mode T14.G23 "$MUTH" 's/^  local only="" t11fast=0 first="" lead="" adapt="" t11=/  local only="" t11fast=0 first="" lead="" adapt=${ADAPTS:-} t11=/'
+T14_SELFTEST=1 plugin_case P2293-adapts-unknown-checker-run T14.G23 "$MUTH" 's/^if \[ -n "\$BADADAPT" \]; then$/if false; then/'
+T14_SELFTEST=1 plugin_case P2294-adapts-env-allowed T14.G23 "$MUTH" 's/^if \[ -n "\${ADAPTS:-}" \]; then$/if false; then/'
+T14_SELFTEST=1 plugin_case P2297-adapts-narrowed-baseline-skipped T14.G23 "$MUTH" 's/if (\$9 != "-" && \$9 != "") want\[\$2\] = 1; next }/if (0) want[$2] = 1; next }/'
+T14_SELFTEST=1 plugin_case P2298-adapter-only-outside-fast T14.G24 make/test-plugins.sh 's/^if \[ -n "\${ASCENT_ADAPTER_ONLY:-}" \] && \[ "\$FAST" != 1 \]; then$/if false; then/'
 # The baseline runs the behavior tests of the plugins the run's T11 controls edit: a
 # copy with a broken behavior test must fail it (the harness reports CONTROL FAIL).
 expect_case "CONTROL FAIL" P835-harness-baseline-t11 T11 "$ARCHT" 's/^      f = fr\[k\] + 0$/      f = 0/'
@@ -3092,6 +3237,8 @@ plugin_case P837-scope-every-plugin-readers-dropped T15 "$SCO" 's/; done < "\$W\
 plugin_case P838-scope-harness-group-no-selftest T15 "$SCO" 's/if \[ "\$g" = harness \]; then harness_test test-mutants-harness; fi/:/'
 plugin_case P839-scope-no-diff-narrow T15 "$SCO" 's/^  \[ -s "\$W\/harness-lines" \] || other=1$/  :/'
 plugin_case_rm P831-scope-tests-removed T15 tests/meta/test-gate-scope.sh
+plugin_case P2295-scope-adapts-column-dropped T15 "$MUTH" 's/ "\${T14_SELFTEST:-0}" "\${adapts%%\/\*}"$/ "${T14_SELFTEST:-0}"/'
+plugin_case P2296-scope-adapts-never-match T15 "$SCO" 's/ '"'"'\$9 == q { print \$2 }'"'"' / '"'"'0 { print $2 }'"'"' /'
 T11_FORCE=""
 
 [ "$LIST" = 0 ] || exit 0

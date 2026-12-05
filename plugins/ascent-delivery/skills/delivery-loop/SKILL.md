@@ -8,7 +8,7 @@ description: >-
   finding verifier, fix and re-test, definition of done, an operator runbook,
   beta verification, a person's acceptance sign-off, prod and a release record.
   Claude never runs git writes or deploys: the operator does, from the runbook.
-version: 0.3.1
+version: 0.3.3
 allowed-tools: Read, Grep, Glob
 ---
 

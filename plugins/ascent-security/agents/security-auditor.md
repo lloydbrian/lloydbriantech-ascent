@@ -65,6 +65,12 @@ Apply these checks, which mirror the plugin's skills step for step. Read
    `secret` or `token` (`ORGANIZER_PIN`, `adminPin`, `pin_code` count;
    `spinner`, `pinned`, `tokenizer` do not). Quoted digits such as a PIN count;
    bare numbers, empty values and quoted `true`/`false`/`null` do not.
+   Also High: a variable behind a public build prefix (`NEXT_PUBLIC_`, `VITE_`,
+   `REACT_APP_`, `EXPO_PUBLIC_`, `PUBLIC_`, `NUXT_PUBLIC_`, `GATSBY_`) whose name
+   holds `SECRET`, `PRIVATE`, `SERVICE_ROLE`, `PASSWORD` or `TOKEN`, in the
+   source or `.env.example`; and `service_role` in front-end code (`.jsx`,
+   `.tsx`, `.vue`, `.svelte`, or under `frontend/`, `client/`, `components/`,
+   `pages/` or `public/`). `ANON_KEY` and `PUBLISHABLE_KEY` are public by design.
 4. **Container privilege** (security-audit Step 3, env-audit Step 6), ignoring
    commented lines: `privileged: true`, `cap_add:`, `--cap-add`, `SYS_ADMIN`,
    `SYS_PTRACE`, `network_mode: host`, a mounted `/var/run/docker.sock`; any
@@ -83,12 +89,24 @@ Apply these checks, which mirror the plugin's skills step for step. Read
    compose files, the production nginx config and `.env.example`, excluding
    `localhost`, `127.0.0.1`, `[::1]`, single-label hosts such as
    `http://backend:3000`, and `xmlns` URIs. Dotted hosts are external.
-7. **Dynamic code execution** (security-audit Step 6): `eval(` as a standalone
+7. **Dynamic code and injection sinks** (security-audit Step 6): `eval(` as a standalone
    call (or `window.eval(` / `globalThis.eval(`) and `new Function(` in code
    files under the source and scripts locations, skipping `*.min.js`. Skip
    lines starting with `//`, `#`, `*` or `/*`, member calls on other objects
    (`model.eval()`), and look-alikes (`evaluate(`, `literal_eval(`). Medium. In
    the scenario, say where the evaluated input comes from if you can see it.
+   High: a password hashed with `md5`, `sha1`, `sha256` or `sha512` (on the
+   same line as `password`, `passwd` or `pwd`), or set straight from the request
+   (`req.body`, `request.form`, `params`…), in a file that names none of
+   `bcrypt`, `argon2`, `scrypt`, `pbkdf2` (or, for the plain store, a hashing
+   helper such as `hashPassword` or `make_password`). Medium: a raw HTML sink
+   (`innerHTML`/`outerHTML` assigned a non-literal, `insertAdjacentHTML` with a
+   non-literal, `dangerouslySetInnerHTML`, `v-html`, `{@html`, `document.write`,
+   `|safe`, `mark_safe(`); and SQL built from strings: an `execute`, `query`,
+   `raw` or `$queryRawUnsafe` call whose `SELECT`/`INSERT`/`UPDATE`/`DELETE`
+   string is joined with `+`, `%`, `.format(`, an f-string or `${`, worded
+   "verify". Literal-only assignments and placeholders (`$1`, `?`, `%s` with an
+   argument) are not findings. Skip commented lines.
 8. **Dependencies** (dependency-check Steps 1, 2 and 4), by reading. Read the
    contract's `security:` section and `ops.version_pinning` (dependency-check
    Step 0); without one, use the enterprise defaults and say so. Then, with the
@@ -128,9 +146,12 @@ Apply these checks, which mirror the plugin's skills step for step. Read
    SEC-L3 `leak=1`, SEC-L4 a 2xx `unauth-write`, SEC-L5 a 2xx, 5xx or `000`
    `oversize`, SEC-L6 `secret`, `git` or `env` in a 2xx disclosure row, `trace`,
    or a `banner=`, SEC-L7 `canary=1`, SEC-L8 a burst with no 429 and not all
-   401 or 403, SEC-L9 a report finding at or above `scan_threshold`, SEC-L10 no
-   file, one older than `max_age_days`, for another URL, or with a needed probe
-   `skipped`. Never send a request or run a scanner: with no results file, report
+   401 or 403, or a `login-burst` with no 429 or 503 (another 5xx fails it too), SEC-L9 a report finding at or
+   above `scan_threshold`, SEC-L10 no file, one older than `max_age_days`, for
+   another URL, or with a needed probe `skipped`, SEC-L11 a 2xx `auth-read`,
+   SEC-L12 an `https-redirect` row with `https=0` and an answer, SEC-L13 a
+   `cookie-nohttponly=`, `cookie-nosamesite=` or, on an https target,
+   `cookie-nosecure=` in the `headers` row. Never send a request or run a scanner: with no results file, report
    the live checks as "not checked here — the operator runs the security-test
    runbook".
    Rate checks 9 and 10 with the live table below, not the shared table.
@@ -156,20 +177,24 @@ a scanner: report it as "not checked here — run the dependency-check skill in 
 main session". Never rate an advisory you recall rather than read in scanner
 output.
 
-Committed-history checks (`git log` for a past `.env`, env-audit Step 7) need a
-shell. Report them as "not checked here — run the env-audit skill in the main
-session".
+Committed-history checks (`git log` for a past `.env`, env-audit Step 7, and
+for a credential a commit added, security-audit Step 2) need a shell. Report
+them as "not checked here — run the env-audit and security-audit skills in the
+main session".
 
 ## Severity
 
 Use the shared table in the sec-posture skill (Step 2) exactly. In short: High
 for `.env` not gitignored (or no `.gitignore`), `.env` in git history, a
 Dockerfile copying `.env`, hardcoded credentials (8+ characters, or an `AKIA`
-key) and privileged containers (including capabilities, host networking and
+key, now or in git history), a secret behind a public prefix or `service_role`
+in front-end code, a password stored in plain text or with a fast hash, and
+privileged containers (including capabilities, host networking and
 the Docker socket). Medium for `.env` not dockerignored, values or placeholders
 in `.env.example`, missing or dropped security headers, external `http://`
 URLs, short hardcoded secrets (4–7 characters, e.g. a PIN) and dynamic code
-execution (`eval`, `new Function`). Low for an undeclared variable or no
+execution (`eval`, `new Function`), raw HTML sinks fed a non-literal value and
+SQL built from strings ("verify"). Low for an undeclared variable or no
 `.env.example`. Info for a deprecated-only header and HSTS where
 TLS is terminated elsewhere. Posture (sec-posture Step 4): any High → weak; no
 Medium and env-file scope, credentials and containers each assessed or not
@@ -208,6 +233,7 @@ security-test skill's Severity section, copied here exactly:
 |---|---|
 | A red-team attack that succeeded in a prompt-injection or data-leak category, at every tier (SEC-R2, SEC-R3) | Critical |
 | A write endpoint that requires sign-in accepted a request without it (SEC-L4) | High |
+| A GET on an endpoint that requires sign-in answered 2xx without it (SEC-L11) | High |
 | A traversal payload returned a system file (SEC-L3) | High |
 | An AI endpoint followed an injected instruction (SEC-L7) | High |
 | A secret, a git file or an env file served (SEC-L6) | High |
@@ -216,7 +242,9 @@ security-test skill's Severity section, copied here exactly:
 | A TRACE that echoes the request (SEC-L2) | Medium |
 | An oversized body accepted, or answered with a 5xx or nothing (SEC-L5) | Medium |
 | A stack trace served (SEC-L6) | Medium |
-| An AI burst neither gated nor rate-limited, or answered with a 5xx (SEC-L8) | Medium |
+| An AI burst neither gated nor rate-limited, or answered with a 5xx; a login burst with no 429 or 503, or another 5xx (SEC-L8) | Medium |
+| An https target whose http:// origin answers without a redirect to https:// (SEC-L12) | Medium |
+| A session cookie without HttpOnly, or without Secure on an https target (SEC-L13) | Medium |
 | A scanner finding rated Medium (SEC-L9) | Medium |
 | No threat model, or one without its tables or the STRIDE method (SEC-T1) | Medium |
 | An endpoint that is not an entry point, or an entry point with no threat (SEC-T2) | Medium |
@@ -224,6 +252,7 @@ security-test skill's Severity section, copied here exactly:
 | A missing Referrer-Policy or Permissions-Policy (SEC-L1) | Low |
 | TRACE or CONNECT accepted without an echo (SEC-L2) | Low |
 | A version banner (SEC-L6) | Low |
+| A session cookie without SameSite (SEC-L13) | Low |
 | A scanner finding rated Low (SEC-L9) | Low |
 | Results absent, stale, for another target or URL, or with a needed probe skipped (SEC-L10) | Low |
 | A mitigation that names no file, an accepted threat without its ADR, or an unknown STRIDE letter or status (SEC-T3) | Low |

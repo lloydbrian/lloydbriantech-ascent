@@ -40,6 +40,9 @@ check_env_gitignored() {
 CRED_KEY='[A-Za-z0-9_]*(api[_-]?key|secret|passw(or)?d|token|private[_-]?key|access[_-]?key|client[_-]?secret)[A-Za-z0-9_]*'
 CRED_VAL="([\"'\`][^\"'\`[:space:]\$]{8,}[\"'\`]|[^[:space:]\"'\`\$#{<(*][^[:space:];,()]{7,}[[:space:];,]*\$)"
 CRED_RE="${CRED_KEY}[\"']?[[:space:]]*[:=][[:space:]]*${CRED_VAL}"
+CRED_QRE="${CRED_KEY}[\"']?[[:space:]]*[:=][[:space:]]*[\"'\`][^\"'\`[:space:]\$]{8,}[\"'\`]"
+# History only: placeholder values, and AWS's published example key (…EXAMPLE).
+HIST_PLACEHOLDER='(example|placeholder|changeme|dummy|your[-_]|xxxx|redacted)'
 CRED_SAFE="[:=][[:space:]]*[\"'\`]?(process\\.env|os\\.environ|getenv|ENV\\[|true[\"'\`]?[[:space:];,]*\$|false[\"'\`]?[[:space:];,]*\$|null[\"'\`]?[[:space:];,]*\$|[0-9]+[\"'\`]?[[:space:];,]*\$)"
 AWS_RE='AKIA[0-9A-Z]{16}'
 credential_findings() {
@@ -125,6 +128,191 @@ dynamic_code_findings() {
       /^[ \t]*(\/\/|#|\*|\/\*)/ { next }
       /(^|[^A-Za-z0-9_$.])eval[ \t]*\(/ || /(^|[^A-Za-z0-9_$.])(window|globalThis)\.eval[ \t]*\(/ { print file ":" FNR " — dynamic code execution (eval)"; next }
       /(^|[^A-Za-z0-9_$.])new[ \t]+Function[ \t]*\(/ { print file ":" FNR " — dynamic code execution (new Function)" }' "$f"
+  done
+}
+
+# The source directories each Step 2 and Step 6 helper below scans, and with
+# "scripts", scripts/ too. Prints one existing directory per line.
+src_targets() {
+  local root="$1" x
+  for x in backend frontend server src app api ${2:-}; do [ -d "$root/$x" ] && printf '%s\n' "$root/$x"; done
+  return 0
+}
+
+# Reusable: credentials in git history (skill Step 2, High). Runs the Step 2
+# patterns over the lines every commit added (git log -p --all), skipping the
+# vendored and built directories. Prints "file (commit <short>) — credential in
+# git history", once per commit and file: never the value or the line. Returns
+# 2 when the directory is not the top of a git repository (not assessed).
+history_findings() {
+  local root="$1" rec rest f line key
+  [ "$(git -C "$root" rev-parse --show-toplevel 2>/dev/null)" = "$(cd "$root" && pwd -P)" ] || return 2
+  git -C "$root" log -p --all --no-color --no-ext-diff --format='@@ascent-commit %h' 2>/dev/null |
+  LC_ALL=C awk '
+    /^@@ascent-commit / { c = $2; f = ""; next }
+    /^\+\+\+ / { f = substr($0, 5); sub(/^b\//, "", f); next }
+    /^diff --git / { f = ""; next }
+    /^\+/ && f != "" && f !~ /(^|\/)(node_modules|dist|build|vendor)\// { print c "\t" f "\t" substr($0, 2) }' |
+  { LC_ALL=C grep -iE -- "$CRED_RE|$AWS_RE" || true; } | { LC_ALL=C grep -viE -- "$CRED_SAFE" || true; } |
+  while IFS= read -r rec; do
+    rest="${rec#*$'\t'}"; f="${rest%%$'\t'*}"; line="${rest#*$'\t'}"
+    # Still in the tree: the current scan reports it, not history. awk compares
+    # whole lines read from stdin; grep -xF runs out of memory on a minified line.
+    [ -f "$root/$f" ] && printf '%s\n' "$line" |
+      LC_ALL=C awk 'NR == FNR { l = $0; next } $0 == l { f = 1; exit } END { exit !f }' - "$root/$f" && continue
+    # A placeholder, or AWS's published example key, is not a secret.
+    printf '%s\n' "$line" | LC_ALL=C grep -qiE -- "$HIST_PLACEHOLDER" && continue
+    # A name that refers to a secret (secretName, SecretId, a key file path) is not
+    # one, unless the line holds a cloud key.
+    if ! printf '%s\n' "$line" | LC_ALL=C grep -qE -- "$AWS_RE"; then
+      key=$(printf '%s\n' "$line" | LC_ALL=C grep -oiE -- "${CRED_KEY}[\"']?[[:space:]]*[:=]" | head -1 | LC_ALL=C tr -d "\"':= \t" | LC_ALL=C tr '[:upper:]' '[:lower:]' || true)
+      case "$key" in
+        *name|*id|*arn|*path|*file|*url|*uri|*region|*type|*count|*length|*header|*field|*prefix|*label) continue ;;
+      esac
+    fi
+    # In code, only a quoted literal or a cloud key counts; an identifier is not a secret.
+    case "$f" in
+      .env|.env.*|*/.env|*/.env.*|*.env|*.ini|*.cfg|*.conf|*.properties|*.yml|*.yaml|*.toml) ;;
+      *) printf '%s\n' "$line" | LC_ALL=C grep -qiE -- "$CRED_QRE|$AWS_RE" || continue ;;
+    esac
+    printf '%s\n' "$rec"
+  done | LC_ALL=C cut -f1,2 |
+  LC_ALL=C awk -F'\t' '!seen[$0]++ { print $2 " (commit " $1 ") — credential in git history" }'
+}
+
+# Reusable: secrets a browser can read (skill Step 2, High). A variable behind a
+# public build prefix whose name holds SECRET, PRIVATE, SERVICE_ROLE, PASSWORD or
+# TOKEN, in the source directories or .env.example (never .env); and service_role
+# in front-end code: a .jsx, .tsx, .vue or .svelte file, or a file under
+# frontend/, client/, components/, pages/ or public/. ANON_KEY and
+# PUBLISHABLE_KEY are public by design and pass. Prints file:line only.
+PUB_PREFIX='(NEXT_PUBLIC|VITE|REACT_APP|EXPO_PUBLIC|PUBLIC|NUXT_PUBLIC|GATSBY)'
+PUB_WORDS='(SECRET|PRIVATE|SERVICE_ROLE|PASSWORD|TOKEN)'
+PUB_RE="(^|[^A-Za-z0-9_])${PUB_PREFIX}_[A-Z0-9_]*${PUB_WORDS}"
+public_secret_findings() {
+  local root="$1" f n
+  local targets=()
+  while IFS= read -r f; do targets+=("$f"); done < <(src_targets "$root")
+  [ -f "$root/.env.example" ] && targets+=("$root/.env.example")
+  [ "${#targets[@]}" -gt 0 ] || return 0
+  {
+    { grep -rlE "${DYN_SKIP[@]}" -- "$PUB_RE" "${targets[@]}" 2>/dev/null || true; } |
+    while IFS= read -r f; do
+      # A name that refers to a secret (its URL, endpoint, length…) holds none.
+      LC_ALL=C awk -v file="$f" -v pre="${PUB_PREFIX}_[A-Z0-9_]+" -v words="$PUB_WORDS" '{
+        l = $0
+        while (match(l, pre)) {
+          n = substr(l, RSTART, RLENGTH); p = RSTART > 1 ? substr(l, RSTART - 1, 1) : ""; l = substr(l, RSTART + RLENGTH)
+          if (p ~ /[A-Za-z0-9_]/ || n !~ words) continue
+          if (n ~ /_(URL|URI|ENDPOINT|NAME|ID|PATH|FILE|HEADER|FIELD|PREFIX|LABEL|TYPE|COUNT|LENGTH|LEN|TTL|EXPIRY|REGION)$/) continue
+          print file ":" FNR " — secret behind a public prefix"; break
+        } }' "$f"
+    done
+    { grep -rliE "${DYN_SKIP[@]}" -- 'service_role' "${targets[@]}" 2>/dev/null || true; } |
+    while IFS= read -r f; do
+      case "$f" in
+        *.jsx|*.tsx|*.vue|*.svelte|*/frontend/*|*/client/*|*/components/*|*/pages/*|*/public/*) ;;
+        *) continue ;;
+      esac
+      { grep -niE -- 'service_role' "$f" || true; } | cut -d: -f1 |
+      while IFS= read -r n; do printf '%s:%s — service_role key in front-end code\n' "$f" "$n"; done
+    done
+  } | awk -F' — ' '!seen[$1]++'
+}
+
+# Reusable: password storage (skill Step 6, High). In code files of the source
+# directories: md5, sha1, sha256 or sha512 on the same line as a password-named
+# value (password, passwd, pwd); or a password field set straight from the
+# request (req.body, request.form, request.json, request.POST, request.data,
+# params, ctx.request). A file that names bcrypt, argon2, scrypt or pbkdf2 is not
+# flagged for either; a file that also names a password-hashing helper
+# (hashPassword, make_password, password_hash, has_secure_password,
+# set_password, passlib) is not flagged for the plain store. Commented lines are
+# skipped. Prints file:line only.
+password_hash_findings() {
+  local root="$1" f kdf
+  local targets=()
+  while IFS= read -r f; do targets+=("$f"); done < <(src_targets "$root")
+  [ "${#targets[@]}" -gt 0 ] || return 0
+  { grep -rliE "${DYN_SKIP[@]}" "${DYN_CODE[@]}" -- 'passw(or)?d|pwd' "${targets[@]}" 2>/dev/null || true; } |
+  while IFS= read -r f; do
+    grep -qiE 'bcrypt|argon2|scrypt|pbkdf2' "$f" && continue
+    kdf=0; grep -qiE 'hash_?password|make_password|password_hash|has_secure_password|set_password|passlib' "$f" && kdf=1
+    LC_ALL=C awk -v file="$f" -v kdf="$kdf" '
+      # A password-named value; a reset token, an expiry or a policy named after one is not a password.
+      function pwnamed(l,   t) {
+        while (match(l, /(^|[^a-z])(passw(or)?d|pwd)/)) {
+          t = substr(l, RSTART + RLENGTH)
+          if (t !~ /^[_-]?(reset|token|expir|changed|updated|hint|policy|length|min|max|strength|rule)/) return 1
+          l = t
+        }
+        return 0
+      }
+      /^[ \t]*(\/\/|#|\*|\/\*)/ { next }
+      { l = tolower($0) }
+      l ~ /(^|[^a-z0-9])(md5|sha-?1|sha-?256|sha-?512)([^a-z0-9]|$)/ && pwnamed(l) { print file ":" FNR " — password hashed with a fast hash"; next }
+      !kdf && l ~ /passw(or)?d["\047]?\]?[ \t]*(:|=>|=)[ \t]*(req\.body|request\.(form|json|post|data|get_json)|params|ctx\.request)/ { print file ":" FNR " — password stored in plain text" }' "$f"
+  done
+}
+
+# Reusable: raw HTML sinks (skill Step 6, Medium). In code and template files of
+# the source directories and scripts/: innerHTML or outerHTML assigned (= or +=)
+# anything but a string literal (a template literal with ${ is not one);
+# insertAdjacentHTML whose second argument is not a literal;
+# dangerouslySetInnerHTML; v-html; {@html; document.write and writeln; the |safe
+# filter; mark_safe(. Commented lines are skipped. Prints
+# "file:line — raw HTML sink (<sink>)".
+HTML_CODE=("${DYN_CODE[@]}" --include='*.j2' --include='*.jinja' --include='*.jinja2' --include='*.njk')
+html_sink_findings() {
+  local root="$1" f
+  local targets=()
+  while IFS= read -r f; do targets+=("$f"); done < <(src_targets "$root" scripts)
+  [ "${#targets[@]}" -gt 0 ] || return 0
+  { grep -rlE "${DYN_SKIP[@]}" "${HTML_CODE[@]}" -- 'HTML|v-html|@html|document\.write|safe' "${targets[@]}" 2>/dev/null || true; } |
+  while IFS= read -r f; do
+    case "$f" in *.min.js) continue ;; esac
+    awk -v file="$f" '
+      function lit(v) { sub(/[ \t;]*$/, "", v); return v ~ /^"[^"]*"$/ || v ~ /^\047[^\047]*\047$/ || (v ~ /^`[^`]*`$/ && v !~ /\$\{/) }
+      function out(w) { print file ":" FNR " — raw HTML sink (" w ")" }
+      /^[ \t]*(\/\/|#|\*|\/\*|<!--)/ { next }
+      /dangerouslySetInnerHTML/ { out("dangerouslySetInnerHTML"); next }
+      /(^|[ \t])v-html[ \t]*=/ { out("v-html"); next }
+      /\{@html[ \t]/ { out("{@html"); next }
+      /document\.write(ln)?[ \t]*\(/ { out("document.write"); next }
+      /\|[ \t]*safe([^A-Za-z0-9_]|$)/ { out("|safe"); next }
+      /(^|[^A-Za-z0-9_])mark_safe[ \t]*\(/ { out("mark_safe"); next }
+      match($0, /\.(innerHTML|outerHTML)[ \t]*\+?=[ \t]*/) {
+        w = substr($0, RSTART + 1, 9); rest = substr($0, RSTART + RLENGTH)
+        if (rest !~ /^=/ && !lit(rest)) out(w)
+        next
+      }
+      /insertAdjacentHTML[ \t]*\(/ {
+        if ($0 !~ /insertAdjacentHTML[ \t]*\([^,]*,[ \t]*("[^"]*"|\047[^\047]*\047|`[^`$]*`)[ \t]*\)/) out("insertAdjacentHTML")
+      }' "$f"
+  done
+}
+
+# Reusable: SQL built from strings (skill Step 6, Medium, "verify"). In code
+# files of the source directories and scripts/: a call to execute, executemany,
+# query, raw, $queryRawUnsafe or $executeRawUnsafe on a line with a SELECT,
+# INSERT, UPDATE or DELETE string joined with +, % (the operator, not a %s
+# placeholder), .format(, an f-string with { or a template literal with ${.
+# Placeholders ($1, ?, %s with a separate argument) and commented lines are not
+# findings. A query built on another line is not seen. Prints file:line only.
+sql_string_findings() {
+  local root="$1" f
+  local targets=()
+  while IFS= read -r f; do targets+=("$f"); done < <(src_targets "$root" scripts)
+  [ "${#targets[@]}" -gt 0 ] || return 0
+  { grep -rliE "${DYN_SKIP[@]}" "${DYN_CODE[@]}" -- 'select|insert|update|delete' "${targets[@]}" 2>/dev/null || true; } |
+  while IFS= read -r f; do
+    awk -v file="$f" '
+      /^[ \t]*(\/\/|#|\*|\/\*)/ { next }
+      { l = tolower($0) }
+      l !~ /(^|[^a-z0-9_])(execute|executemany|query|raw|\$queryrawunsafe|\$executerawunsafe)[ \t]*\(/ { next }
+      l !~ /["\047`][ \t]*(select|insert|update|delete)[ \t]/ { next }
+      l ~ /["\047`][ \t]*\+/ || l ~ /\+[ \t]*["\047`]/ || l ~ /["\047][ \t]*%[ \t]*[a-z_(]/ || l ~ /["\047]\.format\(/ ||
+      (l ~ /(^|[^a-z0-9_])f["\047]/ && l ~ /\{/) || l ~ /\$\{/ { print file ":" FNR " — SQL built from strings (verify)" }' "$f"
   done
 }
 
@@ -503,6 +691,250 @@ else
   assert_fail "dynamic code: empty=[$DYN_EMPTY]
   got:  $(printf '%s' "$DYN_OUT" | tr '\n' ';')
   want: $(printf '%s' "$DYN_WANT" | tr '\n' ';')"
+fi
+
+# Test 9: Credentials in git history — a secret added and later removed is still
+# found, by commit and file, never by value; vendored paths and a clean history
+# are not findings; no repository is not assessed
+cleanup
+git_init_main "$FIXTURES_DIR"
+mkdir -p "$FIXTURES_DIR/src" "$FIXTURES_DIR/node_modules/x"
+printf 'const label = "ok";\n' > "$FIXTURES_DIR/src/app.js"
+git_commit_days_ago "$FIXTURES_DIR" 3 "clean start"
+printf 'const label = "ok";\nconst api_key = "hist0ryLeak9x";\n' > "$FIXTURES_DIR/src/app.js"
+printf 'const client_secret = "vend0redLeak9x";\n' > "$FIXTURES_DIR/node_modules/x/i.js"
+git_commit_days_ago "$FIXTURES_DIR" 2 "add key"
+printf 'const label = "ok";\nconst api_key = process.env.API_KEY;\n' > "$FIXTURES_DIR/src/app.js"
+printf 'const client_secret = process.env.VENDOR_SECRET;\n' > "$FIXTURES_DIR/node_modules/x/i.js"
+git_commit_days_ago "$FIXTURES_DIR" 1 "move key to env"
+ADDED=$(git -C "$FIXTURES_DIR" log --format=%h --diff-filter=M -1 --skip=1 -- src/app.js)
+HIST_OUT=$(history_findings "$FIXTURES_DIR")
+HIST_WANT="src/app.js (commit $ADDED) — credential in git history"
+CUR_OUT=$(credential_findings "$FIXTURES_DIR/src")
+mkdir -p "$FIXTURES_DIR/../security-audit-norepo"
+NOREPO_RC=0; history_findings "$FIXTURES_DIR/../security-audit-norepo" >/dev/null || NOREPO_RC=$?
+rm -rf "$FIXTURES_DIR/../security-audit-norepo"
+if [ "$HIST_OUT" = "$HIST_WANT" ] && [ -z "$CUR_OUT" ] && [ "$NOREPO_RC" -eq 2 ] &&
+   ! printf '%s' "$HIST_OUT" | grep -q 'hist0ryLeak9x' && ! printf '%s' "$HIST_OUT" | grep -q 'vend0redLeak9x'; then
+  assert_pass "git history: a removed secret is found by commit and file, never by value; node_modules skipped; no repository is not assessed (exit 2)"
+else
+  assert_fail "git history: norepo_rc=$NOREPO_RC current=[$CUR_OUT]
+  got:  $(printf '%s' "$HIST_OUT" | tr '\n' ';')
+  want: $HIST_WANT"
+fi
+
+# Test 9b: History calibration — a line still in the tree is the current scan's
+# finding, not history's; in code only a quoted literal counts (an identifier
+# is not a secret); in a config file an unquoted value still counts; a byte
+# that is not UTF-8 neither breaks the scan nor hides a finding
+cleanup
+git_init_main "$FIXTURES_DIR"
+mkdir -p "$FIXTURES_DIR/src" "$FIXTURES_DIR/config"
+printf 'const label = "ok";\n' > "$FIXTURES_DIR/src/app.js"
+git_commit_days_ago "$FIXTURES_DIR" 3 "clean start"
+printf 'const label = "ok";\nconst api_key = "stillHere9x";\nconst token = sessionToken12;\n' > "$FIXTURES_DIR/src/app.js"
+printf 'API_KEY=unqu0tedLeak9x\n' > "$FIXTURES_DIR/config/prod.env"
+printf 'caf\351 = 1\nconst secret = "latin1Leak9x";\n' > "$FIXTURES_DIR/src/legacy.js"
+git_commit_days_ago "$FIXTURES_DIR" 2 "add keys"
+printf 'const label = "ok";\nconst api_key = "stillHere9x";\n' > "$FIXTURES_DIR/src/app.js"
+rm -f "$FIXTURES_DIR/config/prod.env" "$FIXTURES_DIR/src/legacy.js"
+git_commit_days_ago "$FIXTURES_DIR" 1 "remove keys"
+ADDED=$(git -C "$FIXTURES_DIR" log --format=%h -1 --skip=1)
+CAL_ERR="$(mktemp)"
+CAL_RC=0; CAL_OUT=$(history_findings "$FIXTURES_DIR" 2>"$CAL_ERR") || CAL_RC=$?
+CAL_WANT="config/prod.env (commit $ADDED) — credential in git history
+src/legacy.js (commit $ADDED) — credential in git history"
+CAL_STDERR=$(cat "$CAL_ERR"); rm -f "$CAL_ERR"
+if [ "$(printf '%s\n' "$CAL_OUT" | sort)" = "$CAL_WANT" ] && [ "$CAL_RC" -eq 0 ] && [ -z "$CAL_STDERR" ]; then
+  assert_pass "git history calibration: still-present and identifier lines skipped; unquoted config value and a non-UTF-8 file found; no error"
+else
+  assert_fail "git history calibration: rc=$CAL_RC stderr=[$CAL_STDERR]
+  got:  $(printf '%s' "$CAL_OUT" | tr '\n' ';')
+  want: $(printf '%s' "$CAL_WANT" | tr '\n' ';')"
+fi
+
+# Test 9c: History noise — a name that refers to a secret (secretName, SecretId,
+# a key file path), AWS's published example key and a placeholder value are not
+# findings; a 100 KB minified line still in the tree is skipped without an
+# error; a real secret removed beside them is still found
+# The long line is filled with "a", never "x": xxxx is a placeholder, and the
+# placeholder filter would hide a broken still-in-tree check (M98).
+cleanup
+git_init_main "$FIXTURES_DIR"
+mkdir -p "$FIXTURES_DIR/src"
+printf 'const label = "ok";\n' > "$FIXTURES_DIR/src/app.js"
+git_commit_days_ago "$FIXTURES_DIR" 3 "clean start"
+{
+  printf 'const secretName = "prod-db-credentials";\n'
+  printf 'const SecretId = "arn-prod-db-secret";\n'
+  printf 'private_key_file = "/etc/keys/app.pem"\n'
+  printf 'const accessKeyId = "AKIAIOSFODNN7EXAMPLE";\n'
+  printf 'const password = "changeme-please";\n'
+} > "$FIXTURES_DIR/src/refs.js"
+printf 'const client_secret = "r3alLeak9xQ";\n' > "$FIXTURES_DIR/src/real.js"
+awk 'BEGIN { printf "var a=\""; for (i = 0; i < 100000; i++) printf "a"; print "\";const api_key = \"minif1edLeak9x\";" }' > "$FIXTURES_DIR/src/bundle.min.js"
+git_commit_days_ago "$FIXTURES_DIR" 2 "add refs"
+rm -f "$FIXTURES_DIR/src/refs.js" "$FIXTURES_DIR/src/real.js"
+git_commit_days_ago "$FIXTURES_DIR" 1 "remove refs"
+ADDED=$(git -C "$FIXTURES_DIR" log --format=%h -1 --skip=1)
+NOISE_ERR="$(mktemp)"
+NOISE_RC=0; NOISE_OUT=$(history_findings "$FIXTURES_DIR" 2>"$NOISE_ERR") || NOISE_RC=$?
+NOISE_WANT="src/real.js (commit $ADDED) — credential in git history"
+NOISE_STDERR=$(cat "$NOISE_ERR"); rm -f "$NOISE_ERR"
+if [ "$NOISE_OUT" = "$NOISE_WANT" ] && [ "$NOISE_RC" -eq 0 ] && [ -z "$NOISE_STDERR" ]; then
+  assert_pass "git history noise: reference names, the AWS example key, placeholders and a long minified line skipped; a real secret found"
+else
+  assert_fail "git history noise: rc=$NOISE_RC stderr=[$(printf '%s' "$NOISE_STDERR" | head -2 | tr '\n' ';')]
+  got:  $(printf '%s' "$NOISE_OUT" | tr '\n' ';')
+  want: $NOISE_WANT"
+fi
+
+# Test 10: Public-prefix secrets — a secret-named variable behind a browser
+# prefix, and service_role in front-end code, are High; anon and publishable
+# keys pass, as does service_role in server code
+cleanup
+mkdir -p "$FIXTURES_DIR/frontend/src" "$FIXTURES_DIR/server" "$FIXTURES_DIR/app/components"
+cat > "$FIXTURES_DIR/.env.example" << 'EOF'
+NEXT_PUBLIC_SUPABASE_URL=
+NEXT_PUBLIC_SUPABASE_ANON_KEY=
+VITE_STRIPE_PUBLISHABLE_KEY=
+NEXT_PUBLIC_SUPABASE_SERVICE_ROLE_KEY=
+VITE_GITHUB_TOKEN=
+SUPABASE_SERVICE_ROLE_KEY=
+VITE_AUTH_TOKEN_URL=
+NEXT_PUBLIC_PASSWORD_MIN_LENGTH=
+EOF
+cat > "$FIXTURES_DIR/frontend/src/client.ts" << 'EOF'
+const url = import.meta.env.VITE_SUPABASE_URL;
+const key = import.meta.env.REACT_APP_ADMIN_PASSWORD;
+const t = env.VITE_TOKEN_ENDPOINT || env.VITE_API_TOKEN;
+EOF
+printf 'const role = "service_role";\n' > "$FIXTURES_DIR/app/components/Admin.tsx"
+printf 'const admin = createClient(url, process.env.SUPABASE_SERVICE_ROLE_KEY);\n' > "$FIXTURES_DIR/server/db.js"
+printf 'export const x = process.env.EXPO_PUBLIC_PRIVATE_KEY;\n' > "$FIXTURES_DIR/app/components/keys.js"
+PUB_OUT=$(public_secret_findings "$FIXTURES_DIR" | sed "s|^$FIXTURES_DIR/||" | LC_ALL=C sort)
+PUB_WANT=$(printf '%s\n' ".env.example:4 — secret behind a public prefix" ".env.example:5 — secret behind a public prefix" \
+  "app/components/Admin.tsx:1 — service_role key in front-end code" "app/components/keys.js:1 — secret behind a public prefix" \
+  "frontend/src/client.ts:2 — secret behind a public prefix" "frontend/src/client.ts:3 — secret behind a public prefix" | LC_ALL=C sort)
+if [ "$PUB_OUT" = "$PUB_WANT" ]; then
+  assert_pass "public prefix: SERVICE_ROLE, TOKEN, PASSWORD and PRIVATE behind NEXT_PUBLIC_, VITE_, REACT_APP_ and EXPO_PUBLIC_ found, service_role in a component found; ANON_KEY, PUBLISHABLE_KEY, URL, names of a token's URL or a password's length, and server-side service_role pass"
+else
+  assert_fail "public prefix:
+  got:  $(printf '%s' "$PUB_OUT" | tr '\n' ';')
+  want: $(printf '%s' "$PUB_WANT" | tr '\n' ';')"
+fi
+
+# Test 11: Password storage — a fast hash of a password, or a password stored
+# from the request with no hashing in the file, is High; bcrypt, argon2,
+# scrypt and pbkdf2 files, and fast hashes of other values, pass
+cleanup
+mkdir -p "$FIXTURES_DIR/src" "$FIXTURES_DIR/api"
+cat > "$FIXTURES_DIR/src/auth.py" << 'EOF'
+import hashlib
+digest = hashlib.sha256(password.encode()).hexdigest()
+etag = hashlib.md5(body).hexdigest()
+# hashlib.md5(password)
+EOF
+cat > "$FIXTURES_DIR/src/user.js" << 'EOF'
+const h = crypto.createHash('md5').update(pwd).digest('hex');
+user.password = req.body.password;
+EOF
+cat > "$FIXTURES_DIR/src/safe.js" << 'EOF'
+import bcrypt from 'bcrypt';
+const h = crypto.createHash('sha1').update(password).digest('hex');
+user.password = await bcrypt.hash(req.body.password, 12);
+EOF
+cat > "$FIXTURES_DIR/api/kdf.py" << 'EOF'
+key = hashlib.pbkdf2_hmac('sha256', password.encode(), salt, 600000)
+EOF
+cat > "$FIXTURES_DIR/api/store.rb" << 'EOF'
+User.create(email: params[:email], password: params[:password])
+EOF
+printf "import { hashPassword } from './crypto.js';\nconst record = { password: req.body.password };\n" > "$FIXTURES_DIR/api/register.js"
+cat > "$FIXTURES_DIR/src/reset.js" << 'EOF'
+user.passwordResetToken = crypto.createHash('sha256').update(resetToken).digest('hex');
+user.passwordHash = crypto.createHash('sha256').update(passwordResetToken + password).digest('hex');
+EOF
+PW_OUT=$(password_hash_findings "$FIXTURES_DIR" | sed "s|^$FIXTURES_DIR/||" | LC_ALL=C sort)
+PW_WANT=$(printf '%s\n' "api/store.rb:1 — password stored in plain text" "src/auth.py:2 — password hashed with a fast hash" \
+  "src/user.js:1 — password hashed with a fast hash" "src/user.js:2 — password stored in plain text" \
+  "src/reset.js:2 — password hashed with a fast hash" | LC_ALL=C sort)
+if [ "$PW_OUT" = "$PW_WANT" ]; then
+  assert_pass "passwords: sha256 and md5 of a password and two plain-text stores found; bcrypt and pbkdf2 files, a store beside hashPassword, md5 of a body, a hashed reset token and a comment pass"
+else
+  assert_fail "passwords:
+  got:  $(printf '%s' "$PW_OUT" | tr '\n' ';')
+  want: $(printf '%s' "$PW_WANT" | tr '\n' ';')"
+fi
+
+# Test 12: Raw HTML sinks — non-literal innerHTML, outerHTML and
+# insertAdjacentHTML, dangerouslySetInnerHTML, v-html, {@html, document.write,
+# |safe and mark_safe are Medium; literal-only assignments are not findings
+cleanup
+mkdir -p "$FIXTURES_DIR/src/templates" "$FIXTURES_DIR/src/node_modules/x"
+cat > "$FIXTURES_DIR/src/view.js" << 'EOF'
+el.innerHTML = "";
+el.innerHTML = '<b>x</b>';
+el.innerHTML = `<i>static</i>`;
+el.innerHTML = comment.body;
+el.outerHTML = `<p>${name}</p>`;
+el.insertAdjacentHTML('beforeend', row);
+el.insertAdjacentHTML('beforeend', '<hr>');
+el.innerHTML += "<br>";
+document.write(location.hash);
+// el.innerHTML = comment.body;
+el.textContent = comment.body;
+EOF
+printf '<div dangerouslySetInnerHTML={{ __html: post }} />\n' > "$FIXTURES_DIR/src/Post.jsx"
+printf '<div v-html="bio"></div>\n<p>{{ bio }}</p>\n' > "$FIXTURES_DIR/src/Bio.vue"
+printf '{@html note}\n' > "$FIXTURES_DIR/src/Note.svelte"
+printf '<p>{{ bio|safe }}</p>\n<p>{{ bio }}</p>\n<p>{{ unsafe_count }}</p>\n' > "$FIXTURES_DIR/src/templates/bio.html"
+printf 'return mark_safe(text)\n' > "$FIXTURES_DIR/src/views.py"
+printf 'el.innerHTML = x;\n' > "$FIXTURES_DIR/src/node_modules/x/i.js"
+HTML_OUT=$(html_sink_findings "$FIXTURES_DIR" | sed "s|^$FIXTURES_DIR/||" | LC_ALL=C sort)
+HTML_WANT=$(printf '%s\n' "src/view.js:4 — raw HTML sink (innerHTML)" "src/view.js:5 — raw HTML sink (outerHTML)" \
+  "src/view.js:6 — raw HTML sink (insertAdjacentHTML)" "src/view.js:9 — raw HTML sink (document.write)" \
+  "src/Post.jsx:1 — raw HTML sink (dangerouslySetInnerHTML)" "src/Bio.vue:1 — raw HTML sink (v-html)" \
+  "src/Note.svelte:1 — raw HTML sink ({@html)" "src/templates/bio.html:1 — raw HTML sink (|safe)" \
+  "src/views.py:1 — raw HTML sink (mark_safe)" | LC_ALL=C sort)
+if [ "$HTML_OUT" = "$HTML_WANT" ]; then
+  assert_pass "HTML sinks: 9 found (innerHTML, outerHTML template, insertAdjacentHTML, document.write, dangerouslySetInnerHTML, v-html, {@html, |safe, mark_safe); empty, quoted, static-template and += literal assignments, textContent, comments and node_modules pass"
+else
+  assert_fail "HTML sinks:
+  got:  $(printf '%s' "$HTML_OUT" | tr '\n' ';')
+  want: $(printf '%s' "$HTML_WANT" | tr '\n' ';')"
+fi
+
+# Test 13: SQL built from strings — a query call whose SQL string is joined
+# with +, %, .format(, an f-string or a template literal is Medium ("verify");
+# placeholders ($1, ?, %s with a separate argument) are not findings
+cleanup
+mkdir -p "$FIXTURES_DIR/src" "$FIXTURES_DIR/api"
+cat > "$FIXTURES_DIR/src/repo.js" << 'EOF'
+db.query("SELECT * FROM items WHERE id = " + id);
+db.query(`DELETE FROM items WHERE id = ${id}`);
+db.query("SELECT * FROM items WHERE id = $1", [id]);
+prisma.$queryRawUnsafe(`UPDATE users SET name = '${name}'`);
+knex.raw('select * from t where a = ?', [a]);
+db.query("SELECT 1");
+EOF
+cat > "$FIXTURES_DIR/api/repo.py" << 'EOF'
+cur.execute(f"SELECT * FROM users WHERE name = '{name}'")
+cur.execute("INSERT INTO t VALUES (%s)" % value)
+cur.execute("delete from t where id = {}".format(i))
+cur.execute("SELECT * FROM users WHERE name = %s", (name,))
+# cur.execute("SELECT " + x)
+EOF
+SQL_OUT=$(sql_string_findings "$FIXTURES_DIR" | sed "s|^$FIXTURES_DIR/||" | LC_ALL=C sort)
+SQL_WANT=$(printf '%s\n' "src/repo.js:1 — SQL built from strings (verify)" "src/repo.js:2 — SQL built from strings (verify)" \
+  "src/repo.js:4 — SQL built from strings (verify)" "api/repo.py:1 — SQL built from strings (verify)" \
+  "api/repo.py:2 — SQL built from strings (verify)" "api/repo.py:3 — SQL built from strings (verify)" | LC_ALL=C sort)
+if [ "$SQL_OUT" = "$SQL_WANT" ]; then
+  assert_pass "SQL strings: + join, template literal, \$queryRawUnsafe, f-string, % and .format found (6); \$1, ?, %s with arguments, a constant and a comment pass"
+else
+  assert_fail "SQL strings:
+  got:  $(printf '%s' "$SQL_OUT" | tr '\n' ';')
+  want: $(printf '%s' "$SQL_WANT" | tr '\n' ';')"
 fi
 
 # Summary

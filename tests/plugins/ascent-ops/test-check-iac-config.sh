@@ -2,7 +2,7 @@
 # Behavior test for plugins/ascent-ops/scripts/check-iac-config.sh.
 #
 # The good fixtures (CloudFormation, Terraform, tfvars, Dockerfile, Compose, an ECS
-# task definition and a drift workflow) pass all ten checks. Then each check gets
+# task definition and a drift workflow) pass all eleven checks. Then each check gets
 # negative controls: a copy broken in exactly one way must fail that check and no
 # other. Also covers values never printed, comments, CRLF, non-ASCII text before a
 # finding, the KMS key-policy exemption, NOTE lines for IaC that is not covered,
@@ -68,8 +68,8 @@ expect_at() {  # NAME CHECK FILE:LINE — after a run, CHECK fails at FILE:LINE
 matrix() {
   # Baseline: every check passes, and the KMS key policy (kms:*) is exempt.
   run --manual "$GOOD/manual.md" "$GOOD"
-  if [ "$RC" -eq 0 ] && [ "$(printf '%s\n' "$OUT" | grep -c '^PASS ')" -eq 10 ] && printf '%s\n' "$OUT" | grep -q ', 0 failure(s)$'; then ok
-  else bad "good fixtures should pass all 10: exit $RC $(printf '%s\n' "$OUT" | grep -vE '^PASS' | tr '\n' ';')"; fi
+  if [ "$RC" -eq 0 ] && [ "$(printf '%s\n' "$OUT" | grep -c '^PASS ')" -eq 11 ] && printf '%s\n' "$OUT" | grep -q ', 0 failure(s)$'; then ok
+  else bad "good fixtures should pass all 11: exit $RC $(printf '%s\n' "$OUT" | grep -vE '^PASS' | tr '\n' ';')"; fi
 
   # OPS-S1 — literal secrets
   mk s1-cfn-default;  edit s1-cfn-default template.yaml "$(after '    NoEcho: true' '    Default: fixture-literal-value')" && expect_only s1-cfn-default OPS-S1 High
@@ -164,6 +164,31 @@ matrix() {
   run "$GOOD"
   if [ "$RC" -eq 0 ] && printf '%s\n' "$OUT" | grep -q '^N/A   OPS-S10 .*no --manual given'; then ok; else bad "OPS-S10 should be N/A without --manual"; fi
 
+  # OPS-S11 — encryption at rest (databases, volumes, file systems; S3 and DynamoDB are always encrypted)
+  mk s11-rds-absent;  edit s11-rds-absent infra/main.tf "$(drop '  storage_encrypted = true')" && expect_only s11-rds-absent OPS-S11 High && expect_at s11-rds-absent OPS-S11 main.tf:45
+  mk s11-rds-false;   edit s11-rds-false infra/main.tf "$(subst 'storage_encrypted = true' 'storage_encrypted = false')" && expect_only s11-rds-false OPS-S11 High
+  mk s11-rds-ref;     edit s11-rds-ref infra/main.tf "$(subst 'storage_encrypted = true' 'storage_encrypted = var.encrypt_db')" && expect_clean s11-rds-ref
+  mk s11-cluster;     printf 'resource "aws_rds_cluster" "c" {\n  engine = "aurora-postgresql"\n}\n' >> "$WORK/s11-cluster/infra/main.tf"; expect_only s11-cluster OPS-S11 High
+  mk s11-ebs;         printf 'resource "aws_ebs_volume" "d" {\n  availability_zone = "us-east-1a"\n  size              = 10\n}\n' >> "$WORK/s11-ebs/infra/main.tf"; expect_only s11-ebs OPS-S11 High
+  if printf '%s\n' "$OUT" | grep -q '^FAIL  OPS-S11 .*encryption by default'; then ok; else bad "s11-ebs: the EBS message should name the account's encryption by default: $(printf '%s\n' "$OUT" | grep 'OPS-S11')"; fi
+  mk s11-efs-false;   printf 'resource "aws_efs_file_system" "f" {\n  performance_mode = "generalPurpose"\n  encrypted        = false\n}\n' >> "$WORK/s11-efs-false/infra/main.tf"; expect_only s11-efs-false OPS-S11 High
+  mk s11-efs-nested;  printf 'resource "aws_efs_file_system" "f" {\n  encrypted = true\n  lifecycle_policy {\n    transition_to_ia = "AFTER_30_DAYS"\n  }\n}\n' >> "$WORK/s11-efs-nested/infra/main.tf"; expect_clean s11-efs-nested
+  mk s11-nested-only; printf 'resource "aws_ebs_volume" "d" {\n  availability_zone = "us-east-1a"\n  timeouts {\n    encrypted = true\n  }\n}\n' >> "$WORK/s11-nested-only/infra/main.tf"; expect_only s11-nested-only OPS-S11 High
+  mk s11-cfn-rds;     printf '  Db:\n    Type: AWS::RDS::DBInstance\n    Properties:\n      Engine: postgres\n      DBInstanceClass: db.t4g.micro\n' >> "$WORK/s11-cfn-rds/template.yaml"; expect_only s11-cfn-rds OPS-S11 High
+  mk s11-cfn-cluster; printf '  Cluster:\n    Type: AWS::RDS::DBCluster\n    Properties:\n      Engine: aurora-postgresql\n      StorageEncrypted: "false"\n' >> "$WORK/s11-cfn-cluster/template.yaml"; expect_only s11-cfn-cluster OPS-S11 High
+  mk s11-cfn-false-caps; printf '  Cluster:\n    Type: AWS::RDS::DBCluster\n    Properties:\n      Engine: aurora-postgresql\n      StorageEncrypted: False\n' >> "$WORK/s11-cfn-false-caps/template.yaml"; expect_only s11-cfn-false-caps OPS-S11 High
+  # An Aurora member and a read replica take their encryption from the cluster or the source.
+  mk s11-cfn-member;  printf '  Cluster:\n    Type: AWS::RDS::DBCluster\n    Properties:\n      Engine: aurora-postgresql\n      StorageEncrypted: true\n  Writer:\n    Type: AWS::RDS::DBInstance\n    Properties:\n      DBClusterIdentifier: !Ref Cluster\n      DBInstanceClass: db.r6g.large\n' >> "$WORK/s11-cfn-member/template.yaml"; expect_clean s11-cfn-member
+  mk s11-cfn-replica; printf '  Primary:\n    Type: AWS::RDS::DBInstance\n    Properties:\n      StorageEncrypted: true\n  Replica:\n    Type: AWS::RDS::DBInstance\n    Properties:\n      SourceDBInstanceIdentifier: !Ref Primary\n' >> "$WORK/s11-cfn-replica/template.yaml"; expect_clean s11-cfn-replica
+  mk s11-tf-replica;  printf 'resource "aws_db_instance" "r" {\n  replicate_source_db = aws_db_instance.db.identifier\n  instance_class      = "db.t4g.micro"\n}\n' >> "$WORK/s11-tf-replica/infra/main.tf"; expect_clean s11-tf-replica
+  mk s11-cfn-vol;     edit s11-cfn-vol template.yaml "$(subst '      Encrypted: true' '      Encrypted: false')" && expect_only s11-cfn-vol OPS-S11 High
+  mk s11-cfn-efs-ref; printf '  Fs:\n    Type: AWS::EFS::FileSystem\n    Properties:\n      Encrypted: !Ref EncryptFs\n' >> "$WORK/s11-cfn-efs-ref/template.yaml"; expect_clean s11-cfn-efs-ref
+  mk s11-cfn-efs;     printf '  Fs:\n    Type: AWS::EFS::FileSystem\n    Properties:\n      PerformanceMode: generalPurpose\n' >> "$WORK/s11-cfn-efs/template.yaml"; expect_only s11-cfn-efs OPS-S11 High
+  mk s11-excluded;    printf 'resource "aws_s3_bucket" "b" {\n  bucket = "b"\n}\nresource "aws_dynamodb_table" "t" {\n  name = "t"\n  server_side_encryption {\n    enabled = false\n  }\n}\n' >> "$WORK/s11-excluded/infra/main.tf"; expect_clean s11-excluded
+  mkdir -p "$WORK/s11-na"; printf 'resource "aws_s3_bucket" "b" {\n  bucket = "b"\n}\n' > "$WORK/s11-na/main.tf"
+  run "$WORK/s11-na"
+  if printf '%s\n' "$OUT" | grep -q '^N/A   OPS-S11 '; then ok; else bad "s11-na: an S3 bucket alone leaves OPS-S11 N/A: $(printf '%s\n' "$OUT" | grep 'OPS-S11')"; fi
+
   # Review findings (ADR-013 calibration): parser shapes that were missed or misread.
   # Task definitions: an empty environment array, and a one-line array with a secret.
   mk tj-empty;   printf '{\n  "containerDefinitions": [\n    {\n      "name": "w",\n      "image": "registry.example/w:1.0.0",\n      "environment": [],\n      "secrets": [\n        { "name": "DB_PASSWORD", "valueFrom": "arn:aws:secretsmanager:us-east-1:000000000000:secret:w" }\n      ]\n    }\n  ]\n}\n' > "$WORK/tj-empty/worker.json"; expect_clean tj-empty
@@ -226,7 +251,7 @@ matrix() {
   # No IaC at all: every check N/A, exit 0.
   mkdir -p "$WORK/none"; printf '# readme\n' > "$WORK/none/README.md"
   run "$WORK/none"
-  if [ "$RC" -eq 0 ] && [ "$(printf '%s\n' "$OUT" | grep -c '^N/A ')" -eq 10 ]; then ok; else bad "no IaC: expected 10 N/A lines, exit 0: $RC"; fi
+  if [ "$RC" -eq 0 ] && [ "$(printf '%s\n' "$OUT" | grep -c '^N/A ')" -eq 11 ]; then ok; else bad "no IaC: expected 11 N/A lines, exit 0: $RC"; fi
 
   # Bad input and help.
   run "$WORK/does-not-exist"; [ "$RC" -eq 2 ] && ok || bad "missing path should exit 2, got $RC"

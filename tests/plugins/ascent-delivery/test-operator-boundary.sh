@@ -436,6 +436,34 @@ git push' 'git push'
   t allow 'hatch run test:cov'
   t allow 'hatch version'
   t allow 'uv sync'
+  # --- 0.3.3: publishing through a runner's own options, hatch and pdm publish, and hatch matrix selectors
+  t block 'hatch publish' 'hatch publish'
+  t block 'pdm publish' 'pdm publish'
+  t block 'uv --directory api publish' 'uv publish'
+  t block 'uv --project api publish' 'uv publish'
+  t block 'uv --directory=api publish' 'uv publish'
+  t block 'poetry -C api publish' 'poetry publish'
+  t block 'poetry --directory api publish --build' 'poetry publish'
+  t block 'hatch -e dev publish' 'hatch publish'
+  t block 'pdm -p sub publish' 'pdm publish'
+  t block 'hatch run +py=3.12 git push' 'git push'
+  t block 'hatch run -py=3.12 git push' 'git push'
+  t block 'hatch run +py=3.12 +version=9000 git tag v1' 'git tag'
+  t allow 'hatch run +py=3.12 pytest'
+  t allow 'hatch build'
+  t allow 'pdm build'
+  t allow 'uv --directory api build'
+  # every global option of each runner that takes a value, before publish and before run:
+  # one list in the hook serves both (an option missing from it let publish through)
+  for o in --directory --project --cache-dir --config-file --color --python-preference --allow-insecure-host; do
+    t block "uv $o v publish" 'uv publish'; t block "uv $o v run git push" 'git push'
+  done
+  for o in -C --directory -P --project; do t block "poetry $o v publish" 'poetry publish'; t block "poetry $o v run git push" 'git push'; done
+  for o in -e --env -p --project --data-dir --cache-dir --config; do t block "hatch $o v publish" 'hatch publish'; t block "hatch $o v run git push" 'git push'; done
+  for o in -c --config -p --project; do t block "pdm $o v publish" 'pdm publish'; t block "pdm $o v run git push" 'git push'; done
+  t block 'pipenv --python 3.12 run git push' 'git push'
+  t allow 'uv --allow-insecure-host pypi.internal build'
+  t allow 'uv --python-preference managed pip install x'
 
   # --- 0.3.0 (ADR-031): GitHub writes through MCP tools; only the tool name is read
   G='a GitHub write through MCP'

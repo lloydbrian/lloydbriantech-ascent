@@ -24,7 +24,8 @@ for f in "$CHECK" "$TEMPLATE"; do [ -f "$f" ] || { echo "test-check-acceptance: 
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS + 1)); }
 bad() { FAIL=$((FAIL + 1)); printf "FAIL  [%s] %s\n" "$AWKNAME" "$1"; }
-run() { (cd "$REPO" && PATH="$SHIM:$PATH" bash "$CHECK" "$@") >"$WORK/out" 2>"$WORK/err"; RC=$?; OUT=$(cat "$WORK/out" "$WORK/err"); }
+# The checker reads ASCENT_TODAY when it is set; the test pins it, so no date here goes stale.
+run() { (cd "$REPO" && PATH="$SHIM:$PATH" ASCENT_TODAY=2026-12-02 bash "$CHECK" "$@") >"$WORK/out" 2>"$WORK/err"; RC=$?; OUT=$(cat "$WORK/out" "$WORK/err"); }
 
 # A repository with a test file of 50 lines, and a good record.
 REPO="$WORK/repo"; mkdir -p "$REPO/tests" "$REPO/docs/delivery/acceptance"
@@ -104,6 +105,14 @@ matrix() {
   row 2 5 '16/11/2026'; run "$REC"; expect_only a2-date-format DEL-A2 'not a date as YYYY-MM-DD'
   row 2 5 '2026-02-30'; run "$REC"; expect_only a2-date-unreal DEL-A2 'not a date as YYYY-MM-DD'
   row 2 5 '2028-02-29'; run "$REC"; expect_only a2-date-future DEL-A2 'after today'
+  row 2 5 '2026-12-03'; run "$REC"; expect_only a2-date-pinned DEL-A2 'after today (2026-12-02)'
+  row 2 5 '2026-12-02'; run "$REC"; clean "a2: the pinned day itself is not after today"
+  # ASCENT_TODAY is checked: a typo would otherwise compare as a string and pass a future sign-off
+  row 2 5 '2026-12-25'
+  for d in 2026-12-3 today 2026-02-30 '2026-12-02 '; do
+    (cd "$REPO" && PATH="$SHIM:$PATH" ASCENT_TODAY="$d" bash "$CHECK" "$REC") >"$WORK/out" 2>"$WORK/err"; RC=$?
+    if [ "$RC" -eq 2 ] && grep -qF 'ASCENT_TODAY must be a real date YYYY-MM-DD' "$WORK/err"; then ok; else bad "ASCENT_TODAY='$d' should exit 2 as bad input, got $RC: $(head -1 "$WORK/err")"; fi
+  done
   row 2 5 '2024-02-29'; run "$REC"; clean "a2: a leap day is a date"
   row 2 5 '2023-02-29'; run "$REC"; expect_only a2-not-leap DEL-A2 'not a date as YYYY-MM-DD'
 

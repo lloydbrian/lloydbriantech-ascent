@@ -28,6 +28,75 @@ See [`docs/framework/ROADMAP.md`](docs/framework/ROADMAP.md) for the full roadma
 
 ---
 
+## [0.4.31] — 2026-12-04
+
+**The adapters control group, split and scoped to what a change can break.** `ascent-governance` 0.3.3 ([ADR-035](docs/framework/DECISIONS/ADR-035-adapter-controls-scoped-to-the-checker-they-break.md)). The macOS full-mode job for `ascent-governance-adapters` hit its 150-minute limit on 2026-11-27. The group is now three, a control that breaks one checker's adapter runs only that checker's tests in fast mode, and a pull request runs the adapter controls of the plugins it changes. The release workflow takes `softprops/action-gh-release` 3.0.4 (Dependabot PR #83). No new rule or contract key.
+
+### Changed
+
+- Negative controls: `ascent-governance-adapters` becomes `-adapters-1`, `-2` and `-3`, 20 controls each. In fast mode each took 333–364 seconds on a Mac, against 794 for the old group
+- 25 controls carry `ADAPTS=<plugin>/<checker>`: 17 in the adapters groups and 8 in `ascent-governance-ai-2` and `-ai-3`. In fast mode such a control runs only that checker's part of `test-adapters.sh` (`ASCENT_ADAPTER_ONLY`); full-mode reruns stay whole (ADR-029 decision 4). The fast baseline also runs `test-adapters.sh` narrowed to each tied checker on the unmodified copy, so a check that fails only when narrowed fails the baseline instead of counting as a kill. The harness refuses, with exit 2, an `ADAPTS` that names no checker in `adapters.tsv` and an `ADAPTS` set in the environment; `make/test-plugins.sh` refuses `ASCENT_ADAPTER_ONLY` outside fast mode, so a caller's value never narrows a gate
+- `make/test-mutants.sh --list` prints a 9th field, the `ADAPTS` plugin or `-`. `make/gate-scope.sh` selects those controls when their plugin changes: a change to `plugins/ascent-ux/` now runs P1324, and one to `plugins/ascent-docs/` P1325, P1326, P1333 and P1706. A change to `plugins/ascent-governance/` still runs the three adapters groups whole
+- `ascent-governance` 0.3.3: `test-adapters.sh` reads `ASCENT_ADAPTER_ONLY` and refuses a checker that is not in the table; the README lists the adapters and AI control groups
+- `.github/workflows/release.yml`: `softprops/action-gh-release` 3.0.3 → 3.0.4, pinned by SHA (`8a0cd65`). 3.0.4 updates dependencies only, and its `action.yml` is unchanged
+- Negative controls that the first CI run of this release found wrong on Linux: M98 (v0.4.29) broke the still-in-tree check only for macOS's grep, so it is now `M98-history-long-line-truncated`, killed on both platforms, and Test 9c's long line is filled with `a`, because `xxxx` reads as a placeholder and hid the check; P2245 and P2246 match `$` as `[$]`, which GNU sed reads the same as BSD sed; P229 and P791 name `ascent-ops` 0.4.0
+- `make/mutant-order.tsv`: rows for the v0.4.29–v0.4.31 controls, from this release's final fast run
+- Controls P2291–P2298
+
+---
+
+## [0.4.30] — 2026-12-03
+
+**CI reliability and the four v0.4.28 minors.** `ascent-adr` 0.1.3, `ascent-delivery` 0.3.3, `ascent-governance` 0.3.2 and `ascent-security` 0.6.1. No new rule, contract key or dependency.
+
+### Fixed
+
+- `ascent-adr` `check-decision-drift.sh`: past 64 KiB of `DEC-C1` matches, the 20-match cap (`| head -20`) left `printf` writing to a closed pipe, and under `set -e` and `pipefail` the checker died with exit 141 before its summary; it now caps with `awk 'NR <= 20'`. The ADR list is read through a here-string instead of a process substitution, so the checker no longer depends on `/dev/fd` or a named pipe; it still forks for a command substitution, so a fork failure under load would still end it. `check-adrs.sh` drops its `| head -1` the same way. A run of the test 300 times in a pinned `ubuntu:26.04` container with every CPU busy did not reproduce the CI failure, before or after; its CI cause stays unconfirmed
+- The decision-drift test prints the checker's first three stderr lines when a case fails, and checks that no `ascent-adr` script uses a process substitution or `| head`; `make test-plugins` keeps 400 characters of each failing line (was 100)
+- The control that passes the clock's date to the adapters (P1352) survived on 2026-12-02, the fixture's own date: `test-adapters.sh` now runs once with `TODAY=1999-01-01` and checks the checkers receive it
+- `ascent-delivery` `check-acceptance.sh` reads `ASCENT_TODAY` when it is set; its test pins it, so "after today" no longer breaks on 2028-02-29, and an `ASCENT_TODAY` that is not a real date (`2026-12-3`, `today`) is bad input, exit 2, where a string comparison would have passed a future sign-off. Release use is unchanged
+- The operator-boundary hook (`ascent-delivery`) blocks `hatch publish` and `pdm publish`, and `publish` after a runner's own options (`uv --directory x`, `uv --allow-insecure-host h`, `poetry -C x`, `hatch -e dev`, `pdm -c x`): one list per runner serves both `run` and `publish`, so `pdm -p x run git push` is now seen through too; `hatch run`'s matrix selectors (`+py=3.12`, `-py=3.12`) are skipped, so `hatch run +py=3.12 git push` is blocked
+
+### Changed
+
+- `ascent-governance` `check-audit.sh`: GOV-S1's path test is one function, `outside_repo()`, used where a rejected tier-record folder is kept from the checkers and from the record reader; the contract check's awk names it. The test runs six path forms through all three places
+- `ascent-security` `redteam.awk`: `tier_of`'s parameter is `path`, no longer shadowing the global `file` that SEC-R1 reports
+- Controls P2270–P2290; P1042, P1056, P2181, P2183, P2190, P2283, P292 and P995 re-anchored
+
+---
+
+## [0.4.29] — 2026-12-03
+
+**App-security standards, trimmed to cheap deterministic checks.** On 2026-12-02 the operator had ASCENT audited against 20 common app-security standards and approved a trimmed scope ([ADR-034](docs/framework/DECISIONS/ADR-034-app-security-standards-trimmed-to-cheap-deterministic-checks.md)). Seven get a check, four are cut down, five become prompts or later work, and none adds a dependency: databases, volumes and file systems encrypted at rest (`OPS-S11`); reads that need sign-in, the https redirect and session-cookie flags in the live checks (`SEC-L11`–`L13`), with login bursts under `SEC-L8`; and, in security-audit, credentials in git history or behind a public build prefix, weak password storage, raw HTML sinks and SQL built from strings.
+
+### Added
+
+- ADR-034, app-security standards trimmed to cheap deterministic checks
+- `ascent-ops` `OPS-S11` (High): an `aws_db_instance`, `aws_rds_cluster`, `aws_ebs_volume` or `aws_efs_file_system` (and the CloudFormation `AWS::RDS::DBInstance`, `AWS::RDS::DBCluster`, `AWS::EC2::Volume`, `AWS::EFS::FileSystem`) with no top-level encryption key set to true, or set to false (in any case). A reference counts as set; an Aurora member or a read replica, which inherits its encryption, is not rated; S3 and DynamoDB, encrypted by AWS by default, are left out; an EBS finding says account-level default encryption is not visible in the IaC
+- `ascent-security` live checks (`run-live-checks.sh` 0.4.0):
+  - `auth-read` and `SEC-L11` (High): an unauthenticated GET on each `required` endpoint that serves GET must not answer 2xx;
+  - `https-redirect` and `SEC-L12` (Medium): for an `https://` target, `http://` (port 80, or `--http-port`) must redirect to `https://`; only `https=1` or `0` is recorded, never the location; N/A for an `http://` target;
+  - `SEC-L13`: the `headers` probe counts the cookies `GET /` sets and the session-like ones without `HttpOnly`, `Secure` or `SameSite`, never a name or value; Medium without HttpOnly, or Secure on https, Low without SameSite;
+  - the `login` endpoint flag and `--allow-login`: 20 empty POSTs to the first login endpoint (`login-burst`), rated under `SEC-L8`; a 429 or 503 is a limit, a 401 or 403 is not;
+  - `SEC-L10` also reports a skipped login burst, and results with no `auth-read` or `https-redirect` row where one was needed (files from script 0.3.0)
+- security-audit (template `ascent-security-audit`, generated into `ascent-security`), with tests and the twin's helpers `history_findings`, `public_secret_findings`, `password_hash_findings`, `html_sink_findings` and `sql_string_findings`:
+  - Step 2: credentials in git history (the lines every commit added, read-only with `Bash(git log:*)`), named by commit and file, never by value, with "rotate first". It skips what the current scan sees (a line still in the file) and what a trial on three repositories showed to be noise (an identifier in code, a placeholder or AWS's example key, a name such as `secretName` or `SecretId`), and reads history byte for byte; secrets behind `NEXT_PUBLIC_`, `VITE_`, `REACT_APP_`, `EXPO_PUBLIC_`, `PUBLIC_`, `NUXT_PUBLIC_` or `GATSBY_`, and `service_role` in front-end code (High). `ANON_KEY` and `PUBLISHABLE_KEY` pass, as do names that refer to a secret (`_TOKEN_URL`, `_PASSWORD_MIN_LENGTH`);
+  - Step 6, renamed "Dynamic code and injection sinks": a password hashed with a fast hash or stored from the request (High; a hashed reset token is not a password); raw HTML sinks fed a non-literal value (Medium); SQL built from strings in a query call (Medium, "verify")
+- Prompts, each pinned by a rule test: upload and bot questions in `threat-model`'s STRIDE table; mass assignment, server-side validation and trimmed responses in the Security and privacy review lens; a bot-protection cost line in `deployment-options`, priced from the pricing file or live, never from memory
+- Tests: `test-check-iac-config.sh` (285 cases on three awks), `test-check-live-results.sh` (408), `test-run-live-checks.sh` (95, with a `redirect` and a `redirect-http` fixture mode, a login endpoint, cookies and a required GET path), `test-live-rules.sh` R6, `test-delivery-rules.sh` D12, `test-skill-rules.sh` R14, and Tests 9–13 of the template's `test-ascent-security-audit.sh`
+- Controls P2210–P2269 and M62–M100, which break: each new rule's match, exclusions, severity, N/A text and record (no value, cookie name or location written); the loop bounds; the login tally; `--http-port`; the history scan, its redaction, its vendored-path skip and each of its filters; each public prefix, sink and SQL join; and each pinned prompt
+
+### Changed
+
+- Framework 0.4.28 → 0.4.29; `ascent-security` 0.5.1 → 0.6.0, `ascent-ops` 0.3.2 → 0.4.0, `ascent-delivery` 0.3.1 → 0.3.2, `ascent-architecture` 0.2.3 → 0.2.4; the other plugins stay as they are
+- The shared security-audit severity table: the credential row covers git history; four rows for public-prefix secrets, password storage, raw HTML sinks and string-built SQL. sec-posture classifies the new findings
+- The `security-auditor` agent applies the new security-audit checks by reading, and reports the history scan as "not checked here"; its live-severity table and `security-test`'s gain `SEC-L11`–`L13` and the login burst
+- `live-rules.md`, the contract template (the `login` flag), `secure-config-rules.md`, the ops severity tables and the rule ranges (`OPS-S1`–`S11`, `SEC-L1`–`L13`) across the READMEs, PILLARS and the architecture principles
+- P292 and P995 move to the 0.6.0 skill version, and M61 to the longer class list, with the same ids and intent
+- Release docs updated for 0.4.29
+
+---
+
 ## [0.4.28] — 2026-11-27
 
 **The seven minors deferred from v0.4.27, and a refreshed control order.** The v0.4.27 final review deferred seven minor findings; this release fixes all seven, each with a test seen failing first and negative controls. Two follow the operator's calls of 2026-11-27, recorded in [ADR-033](docs/framework/DECISIONS/ADR-033-github-mcp-read-tools-and-unsigned-tier-records.md): a tier record that is unsigned or incomplete counts as tier 3, the base, and GitHub MCP read tools are allowed by the shape of their name. The order file `make/mutant-order.tsv` gains a row for the v0.4.27 controls, so fast mode runs their catching test first.

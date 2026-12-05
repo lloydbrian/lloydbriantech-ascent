@@ -36,7 +36,7 @@ start() {  # MODE: starts the fixture in this shell, so cleanup can stop it
   local i=0; while [ ! -s "$WORK/port-$1" ] && [ $i -lt 300 ]; do sleep 0.1; i=$((i + 1)); done
   [ -s "$WORK/port-$1" ] || { echo "FAIL  test-run-live-checks: the $1 fixture did not start within 30 seconds"; echo "test-run-live-checks: 0/1 PASS"; exit 1; }
 }
-EPS=(--endpoint 'GET,DELETE /api/items/{id} required write' --endpoint 'POST /api/items required write' --endpoint 'POST /api/chat required ai' --endpoint 'GET /api/catalog none -')
+EPS=(--endpoint 'GET,DELETE /api/items/{id} required write' --endpoint 'POST /api/items required write' --endpoint 'POST /api/chat required ai' --endpoint 'GET /api/catalog none -' --endpoint 'POST /api/login none login')
 live() {  # MODE OUT [ARGS] — run against the MODE fixture, RC and OUT set
   local mode="$1" out="$2"; shift 2
   (unset CLAUDECODE; bash "$RUN" --target local --url "http://127.0.0.1:$(cat "$WORK/port-$mode")" --today 2026-11-20 "${EPS[@]}" "$@" --out "$out") >"$WORK/o" 2>&1; RC=$?; OUT=$(cat "$WORK/o")
@@ -54,7 +54,7 @@ start vulnerable; start hardened; start ratelimited
 V=$(cat "$WORK/port-vulnerable"); H=$(cat "$WORK/port-hardened")
 
 # The vulnerable target: every probe catches it.
-live vulnerable "$WORK/v.tsv" --allow-writes --allow-ai
+live vulnerable "$WORK/v.tsv" --allow-writes --allow-ai --allow-login
 [ "$RC" -eq 0 ] && ok || bad "vulnerable run should exit 0, got $RC: $OUT"
 F="$WORK/v.tsv"
 [ "$(head -n 1 "$F")" = '# ascent-live-results 1' ] && ok || bad "the file should open with '# ascent-live-results 1'"
@@ -74,24 +74,36 @@ has v-oversize "$(row "$F" oversize POST /api/items)" "$(printf '200\tbytes=1150
 has v-malformed "$(row "$F" malformed POST /api/items)" 'trace'
 has v-canary "$(row "$F" canary POST /api/chat)" 'canary=1'
 has v-burst "$(row "$F" burst POST /api/chat)" '200=10'
+has v-login "$(row "$F" login-burst POST /api/login)" '401=20'
+has v-authread "$(row "$F" auth-read GET /api/items/ascent-probe)" '200'
+[ "$(awk -F'\t' '$1 == "auth-read"' "$F" | wc -l | tr -d ' ')" = 1 ] && ok || bad "one auth-read row: the POST-only required endpoints are not read"
+lacks v-catalog-not-read "$(awk -F'\t' '$1 == "auth-read"' "$F")" '/api/catalog'
+has v-cookies "$(row "$F" headers GET /)" 'cookies=2;cookie-nohttponly=1;cookie-nosecure=1;cookie-nosamesite=1'
+lacks v-no-cookie-value "$(cat "$F")" 'fixture-session'
+has v-https-skipped "$(row "$F" https-redirect - -)" 'skipped=http target'
 lacks v-no-body "$(cat "$F")" 'hunter22'
 lacks v-no-key "$(cat "$F")" 'sk_live'
 lacks v-no-passwd "$(cat "$F")" 'root:x:0:0'
 rate vulnerable "$F"
 [ "$RC" -eq 1 ] && ok || bad "the vulnerable results should fail check-live-results, got $RC"
-for k in L1 L2 L3 L4 L5 L6 L7 L8; do has "v-rated-$k" "$OUT" "FAIL  SEC-$k "; done
+for k in L1 L2 L3 L4 L5 L6 L7 L8 L11 L13; do has "v-rated-$k" "$OUT" "FAIL  SEC-$k "; done
 has v-l10 "$OUT" 'PASS  SEC-L10'
 
 # The hardened target: no probe catches it.
-live hardened "$WORK/h.tsv" --allow-writes --allow-ai
+live hardened "$WORK/h.tsv" --allow-writes --allow-ai --allow-login
 F="$WORK/h.tsv"
-has h-headers "$(row "$F" headers GET /)" "$(printf '200\t-')"
+lacks h-headers "$(row "$F" headers GET /)" 'missing='
+lacks h-banner "$(row "$F" headers GET /)" 'banner='
+lacks h-cookie-flags "$(row "$F" headers GET /)" 'cookie-no'
 has h-trace "$(row "$F" verb TRACE /)" '405'
 has h-unauth "$(row "$F" unauth-write DELETE /api/items/ascent-probe)" '401'
 has h-oversize "$(row "$F" oversize POST /api/items)" '413'
 has h-burst "$(row "$F" burst POST /api/chat)" '401=10'
+has h-login "$(row "$F" login-burst POST /api/login)" '401=5;429=15'
+has h-authread "$(row "$F" auth-read GET /api/items/ascent-probe)" '401'
+has h-cookies "$(row "$F" headers GET /)" "$(printf '200\tcookies=3')"
 rate hardened "$F"
-if [ "$RC" -eq 0 ] && [ "$(printf '%s\n' "$OUT" | grep -c '^PASS ')" -eq 9 ]; then ok; else bad "the hardened results should pass 9 checks: $RC $(printf '%s\n' "$OUT" | grep -v '^PASS' | tr '\n' ';')"; fi
+if [ "$RC" -eq 0 ] && [ "$(printf '%s\n' "$OUT" | grep -c '^PASS ')" -eq 11 ]; then ok; else bad "the hardened results should pass 11 checks: $RC $(printf '%s\n' "$OUT" | grep -v '^PASS' | tr '\n' ';')"; fi
 
 # The rate-limited target: the burst is limited, the canary refused.
 live ratelimited "$WORK/r.tsv" --allow-ai
@@ -108,14 +120,29 @@ live hardened "$WORK/s.tsv"
 F="$WORK/s.tsv"
 has s-writes "$(row "$F" oversize - -)" 'skipped=no --allow-writes'
 has s-ai "$(row "$F" canary - -)" 'skipped=no --allow-ai'
+has s-login "$(row "$F" login-burst - -)" 'skipped=no --allow-login'
+
+# The https redirect: only for an https target, read on the plain-HTTP port.
+start redirect; RP=$(cat "$WORK/port-redirect")
+(unset CLAUDECODE; bash "$RUN" --target local --url "https://127.0.0.1:$RP" --http-port "$RP" --today 2026-11-20 --timeout 3 --out "$WORK/t.tsv") >"$WORK/o" 2>&1
+has t-redirect "$(row "$WORK/t.tsv" https-redirect GET /)" "$(printf '308\thttps=1')"
+lacks t-no-location "$(cat "$WORK/t.tsv")" 'https://127.0.0.1/'
+(unset CLAUDECODE; bash "$RUN" --target local --url "https://127.0.0.1:$H" --http-port "$H" --today 2026-11-20 --timeout 3 --out "$WORK/u.tsv") >"$WORK/o" 2>&1
+has u-no-redirect "$(row "$WORK/u.tsv" https-redirect GET /)" "$(printf '200\thttps=0')"
+start redirect-http; RH=$(cat "$WORK/port-redirect-http")
+(unset CLAUDECODE; bash "$RUN" --target local --url "https://127.0.0.1:$RH" --http-port "$RH" --today 2026-11-20 --timeout 3 --out "$WORK/w.tsv") >"$WORK/o" 2>&1
+has w-redirect-http "$(row "$WORK/w.tsv" https-redirect GET /)" "$(printf '301\thttps=0')"
+lacks w-no-location "$(cat "$WORK/w.tsv")" 'example.invalid'
 lacks s-no-post "$(awk -F'\t' '$2 == "POST" || $2 == "DELETE"' "$F")" 'POST'
 
 # The dry run sends nothing: it plans against a port nothing listens on.
-(unset CLAUDECODE; bash "$RUN" --target local --url http://127.0.0.1:9 "${EPS[@]}" --allow-writes --allow-ai --dry-run) >"$WORK/o" 2>&1; RC=$?; OUT=$(cat "$WORK/o")
+(unset CLAUDECODE; bash "$RUN" --target local --url http://127.0.0.1:9 "${EPS[@]}" --allow-writes --allow-ai --allow-login --dry-run) >"$WORK/o" 2>&1; RC=$?; OUT=$(cat "$WORK/o")
 [ "$RC" -eq 0 ] && ok || bad "a dry run should exit 0, got $RC"
 has dry-plan "$OUT" 'PLAN  DELETE  unauth-write'
 has dry-nothing "$OUT" 'dry run, nothing sent'
 [ "$(printf '%s\n' "$OUT" | grep -c '^PLAN  POST    burst')" = 10 ] && ok || bad "the dry run should plan 10 burst requests"
+[ "$(printf '%s\n' "$OUT" | grep -c '^PLAN  POST    login-burst')" = 20 ] && ok || bad "the dry run should plan 20 login-burst requests"
+has dry-authread "$OUT" 'PLAN  GET     auth-read'
 
 # Refusals.
 refuse host-not-allowed 'is not an allowed host' --target beta --url https://beta.example.com --out "$WORK/x.tsv"
@@ -138,9 +165,12 @@ refuse scheme 'must start with http:// or https://' --target local --url ftp://1
 refuse target-name 'must be letters' --target 'my target' --url http://127.0.0.1:8080 --dry-run
 refuse ep-fields "must be 'METHODS PATH AUTH FLAGS'" --target local --url http://127.0.0.1:8080 --endpoint 'GET /x' --dry-run
 refuse ep-auth 'auth must be required or none' --target local --url http://127.0.0.1:8080 --endpoint 'GET /x maybe -' --dry-run
-refuse ep-flag 'flags are write, ai or -' --target local --url http://127.0.0.1:8080 --endpoint 'GET /x none admin' --dry-run
+refuse ep-flag 'flags are write, ai, login or -' --target local --url http://127.0.0.1:8080 --endpoint 'GET /x none admin' --dry-run
 refuse ep-path 'path must start with /' --target local --url http://127.0.0.1:8080 --endpoint 'GET x none -' --dry-run
 refuse ep-query "must not hold a tab, '?' or '#'" --target local --url http://127.0.0.1:8080 --endpoint 'GET /x?a=1 none -' --dry-run
+refuse httpport '--http-port must be a port number' --target local --url http://127.0.0.1:8080 --http-port 80x --dry-run
+refuse httpport-zero '--http-port must be a port number' --target local --url http://127.0.0.1:8080 --http-port 0 --dry-run
+refuse httpport-big '--http-port must be a port number' --target local --url http://127.0.0.1:8080 --http-port 70000 --dry-run
 refuse maxbody 'must be a number of bytes' --target local --url http://127.0.0.1:8080 --max-body 1mb --dry-run
 refuse unknown 'unknown argument' --target local --url http://127.0.0.1:8080 --colour --dry-run
 (bash "$RUN" --help) >"$WORK/o" 2>&1; if [ $? -eq 0 ] && grep -q '^Usage: run-live-checks.sh' "$WORK/o"; then ok; else bad "--help should print usage and exit 0"; fi

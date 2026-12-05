@@ -1,4 +1,4 @@
-# Secure-by-design configuration: OPS-S1–S10
+# Secure-by-design configuration: OPS-S1–S11
 
 Infrastructure as code is the only way configuration changes. These rules keep configuration values and secrets out of the code, out of the images and out of anyone's terminal history. `check-iac-config.sh` applies them mechanically; `iac-config-check` reads what the script cannot see. Severities come from the [ops-review](../skills/ops-review/SKILL.md) table.
 
@@ -16,6 +16,7 @@ A finding names the key and its `file:line`. It never contains the value, even w
 | OPS-S8 | High | No `.env` file is copied into an image. Medium: a production Compose file reads an `env_file` | an image is pushed, cached and shared; a host file has no rotation or audit |
 | OPS-S9 | Medium | Drift is visible: a scheduled `terraform plan -detailed-exitcode`, `aws cloudformation detect-stack-drift` or `driftctl`; no `lifecycle { ignore_changes = all }` | changes made by hand in a console are the changes nobody can reproduce |
 | OPS-S10 | Low | Every parameter and variable is documented in the Maintenance and Operations Manual (where it lives, secret or not, rotation) | the next operator has to know what each value does before changing it |
+| OPS-S11 | High | Databases, volumes and file systems are encrypted at rest: `storage_encrypted = true` on `aws_db_instance` and `aws_rds_cluster`, `encrypted = true` on `aws_ebs_volume` and `aws_efs_file_system`; `StorageEncrypted: true` on `AWS::RDS::DBInstance` and `AWS::RDS::DBCluster`, `Encrypted: true` on `AWS::EC2::Volume` and `AWS::EFS::FileSystem`. A reference (`var.x`, `!Ref X`) counts as set. An Aurora member (`DBClusterIdentifier`) or a read replica (`SourceDBInstanceIdentifier`, `replicate_source_db`) takes its encryption from the cluster or the source and is not rated. S3 and DynamoDB are left out: AWS encrypts both by default | a snapshot, a copied volume or a disk taken out of service holds the data in plain text; encryption cannot be added to an RDS instance after it is created without a restore |
 
 ## Fixes, by tool
 
@@ -33,3 +34,5 @@ Read these by hand (`iac-config-check` Step 3):
 - a policy that is least privilege per action but still grants `Resource: "*"` for secret reads
 - rotation that is scheduled but whose function cannot reach the database
 - CDK, Pulumi, Kubernetes manifests and CloudFormation JSON (reported as NOTE lines)
+- EBS encryption by default switched on for the account, which makes an `aws_ebs_volume` without `encrypted` safe (OPS-S11 names it in its message)
+- data stores OPS-S11 does not list (ElastiCache, Redshift, OpenSearch, Kinesis, an instance's root or extra block devices), and whether a customer-managed key is required (`kms_key_id`)

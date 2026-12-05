@@ -55,7 +55,7 @@ security:
 
   # What an attacker can reach (security-test, threat-model; live-rules.md). Proposed
   # from the routes in the code. auth: required | none. flags: write (changes data),
-  # ai (calls a model). Each entry is passed to the scripts as one
+  # ai (calls a model), login (takes a user name and password). Each entry is passed to the scripts as one
   # --endpoint 'METHODS PATH AUTH FLAGS'.
   endpoints: []
   #   - path: /api/items/{id}
@@ -66,8 +66,12 @@ security:
   #     methods: [POST]
   #     auth: required
   #     flags: [ai]
+  #   - path: /api/login
+  #     methods: [POST]
+  #     auth: none
+  #     flags: [login]
 
-  # Live checks the operator runs (security-test, SEC-L1–L10). Targets are local or
+  # Live checks the operator runs (security-test, SEC-L1–L13). Targets are local or
   # beta: a target named prod or production, or marked prod: yes, runs only with
   # allow_prod: yes. No credentials in these URLs; the checks are unauthenticated.
   live:

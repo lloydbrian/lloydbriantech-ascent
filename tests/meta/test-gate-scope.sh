@@ -6,7 +6,7 @@
 # fixture behavior tests, and checks all five outputs of each case: what a rule
 # must run, and that nothing else runs. Then checks that the repository's own
 # behavior tests that read files outside their plugin are found. Then checks the repository's own list of controls (make/test-mutants.sh
-# --list): eight fields a line, ids unique, the groups those of --groups-json, and
+# --list): nine fields a line, ids unique, the groups those of --groups-json, and
 # every file a control edits present, so a control can be found by its file.
 # Usage: test-gate-scope.sh [SCOPE]   (defaults to make/gate-scope.sh)
 # Prints "test-gate-scope: N/N PASS" last (make/test-plugins.sh T15).
@@ -23,20 +23,24 @@ PASS=0; FAIL=0
 ok()  { PASS=$((PASS + 1)); }
 bad() { FAIL=$((FAIL + 1)); printf "FAIL  %s\n" "$1"; }
 
-# The fixture controls: group, id, label, kind, file, T11 scope, T13.0, T14.
+# The fixture controls: group, id, label, kind, file, T11 scope, T13.0, T14, and the
+# plugin whose adapter the control breaks (ADAPTS, ADR-035) or -.
 TAB=$(printf '\t')
 cat > "$WORK/manifest" <<EOF
-alpha${TAB}P901-alpha-script${TAB}T11${TAB}edit${TAB}plugins/alpha/scripts/a.sh${TAB}alpha${TAB}0${TAB}0
-alpha-two${TAB}P902-alpha-skill${TAB}T7${TAB}edit${TAB}plugins/alpha/skills/x/SKILL.md${TAB}alpha${TAB}0${TAB}0
-beta${TAB}P903-beta-script${TAB}T11${TAB}edit${TAB}plugins/beta/scripts/b.sh${TAB}beta${TAB}0${TAB}0
-ownership${TAB}P904-own-readme${TAB}T13.11${TAB}edit${TAB}README.md${TAB}none${TAB}0${TAB}0
-ownership${TAB}P911-own-registry${TAB}T13.2${TAB}edit${TAB}docs/framework/OWNERSHIP.md${TAB}none${TAB}0${TAB}0
-ownership-checker${TAB}P905-own-checker${TAB}T13.0${TAB}edit${TAB}make/check-ownership.sh${TAB}none${TAB}1${TAB}0
-ownership${TAB}P906-own-blueprint${TAB}T13.3${TAB}rm${TAB}plugins/beta/blueprints/site${TAB}none${TAB}0${TAB}0
-harness${TAB}P907-harness-gate${TAB}T14.G2${TAB}edit${TAB}make/test-plugins.sh${TAB}all${TAB}0${TAB}1
-harness${TAB}P908-harness-docs${TAB}T5${TAB}expect${TAB}docs/framework/PHILOSOPHY.md${TAB}all${TAB}0${TAB}0
-harness${TAB}P910-harness-guides${TAB}T5${TAB}rm${TAB}docs/guides${TAB}none${TAB}0${TAB}0
-scope${TAB}P909-scope-rule${TAB}T15${TAB}edit${TAB}make/gate-scope.sh${TAB}all${TAB}0${TAB}0
+alpha${TAB}P901-alpha-script${TAB}T11${TAB}edit${TAB}plugins/alpha/scripts/a.sh${TAB}alpha${TAB}0${TAB}0${TAB}-
+alpha-two${TAB}P902-alpha-skill${TAB}T7${TAB}edit${TAB}plugins/alpha/skills/x/SKILL.md${TAB}alpha${TAB}0${TAB}0${TAB}-
+beta${TAB}P903-beta-script${TAB}T11${TAB}edit${TAB}plugins/beta/scripts/b.sh${TAB}beta${TAB}0${TAB}0${TAB}-
+ownership${TAB}P904-own-readme${TAB}T13.11${TAB}edit${TAB}README.md${TAB}none${TAB}0${TAB}0${TAB}-
+ownership${TAB}P911-own-registry${TAB}T13.2${TAB}edit${TAB}docs/framework/OWNERSHIP.md${TAB}none${TAB}0${TAB}0${TAB}-
+ownership-checker${TAB}P905-own-checker${TAB}T13.0${TAB}edit${TAB}make/check-ownership.sh${TAB}none${TAB}1${TAB}0${TAB}-
+ownership${TAB}P906-own-blueprint${TAB}T13.3${TAB}rm${TAB}plugins/beta/blueprints/site${TAB}none${TAB}0${TAB}0${TAB}-
+harness${TAB}P907-harness-gate${TAB}T14.G2${TAB}edit${TAB}make/test-plugins.sh${TAB}all${TAB}0${TAB}1${TAB}-
+harness${TAB}P908-harness-docs${TAB}T5${TAB}expect${TAB}docs/framework/PHILOSOPHY.md${TAB}all${TAB}0${TAB}0${TAB}-
+harness${TAB}P910-harness-guides${TAB}T5${TAB}rm${TAB}docs/guides${TAB}none${TAB}0${TAB}0${TAB}-
+scope${TAB}P909-scope-rule${TAB}T15${TAB}edit${TAB}make/gate-scope.sh${TAB}all${TAB}0${TAB}0${TAB}-
+gov-adapters-1${TAB}P912-gov-adapt-alpha${TAB}T11${TAB}edit${TAB}plugins/gov/table.tsv${TAB}gov${TAB}0${TAB}0${TAB}alpha
+gov-adapters-2${TAB}P913-gov-adapt-shared${TAB}T11${TAB}edit${TAB}plugins/gov/scripts/adapt.awk${TAB}gov${TAB}0${TAB}0${TAB}-
+gov-adapters-2${TAB}P914-gov-adapt-beta${TAB}T11${TAB}edit${TAB}plugins/gov/table.tsv${TAB}gov${TAB}0${TAB}0${TAB}beta
 EOF
 # Fixture behavior tests: alpha's read a template directory and a reference file
 # outside the plugin (and its own files); beta's read every plugin's directory.
@@ -49,7 +53,7 @@ T
 cat > "$WORK/tests/beta/test-b.sh" <<'T'
 for d in "$PLUGIN"/../ascent-*/; do echo "$d"; done
 T
-EVERY='[{"name":"core","group":"core","ids":""},{"name":"alpha","group":"alpha","ids":""},{"name":"alpha-two","group":"alpha-two","ids":""},{"name":"beta","group":"beta","ids":""},{"name":"ownership","group":"ownership","ids":""},{"name":"ownership-checker","group":"ownership-checker","ids":""},{"name":"harness","group":"harness","ids":""},{"name":"scope","group":"scope","ids":""}]'
+EVERY='[{"name":"core","group":"core","ids":""},{"name":"alpha","group":"alpha","ids":""},{"name":"alpha-two","group":"alpha-two","ids":""},{"name":"beta","group":"beta","ids":""},{"name":"ownership","group":"ownership","ids":""},{"name":"ownership-checker","group":"ownership-checker","ids":""},{"name":"harness","group":"harness","ids":""},{"name":"scope","group":"scope","ids":""},{"name":"gov-adapters-1","group":"gov-adapters-1","ids":""},{"name":"gov-adapters-2","group":"gov-adapters-2","ids":""}]'
 FULLRUN="full=1 t11=all t13_selftest=1 harness=[\"test-gate-sections\",\"test-mutants-harness\"] targets=$EVERY"
 g() { printf '{"name":"%s","group":"%s","ids":""}' "$1" "$1"; }   # GROUP — a whole group's target
 sel() { printf '{"name":"selected","group":"all","ids":"%s"}' "$*"; }   # IDS — the selected controls' target
@@ -98,13 +102,20 @@ paths docs/guides/start.md; expect directory-control "targets=[$(sel P910-harnes
 
 # Plugins: T11 for the plugin, its groups and ownership
 paths plugins/alpha/scripts/a.sh
-expect plugin-alpha "t11=alpha beta" "targets=[$(g alpha),$(g alpha-two),$(g ownership)]"
-paths tests/plugins/beta/test-b.sh; expect plugin-tests-beta t11=beta "targets=[$(g beta),$(g ownership)]"
+expect plugin-alpha "t11=alpha beta" "targets=[$(g alpha),$(g alpha-two),$(g ownership),$(sel P912-gov-adapt-alpha)]"
+paths tests/plugins/beta/test-b.sh; expect plugin-tests-beta t11=beta "targets=[$(g beta),$(g ownership),$(sel P914-gov-adapt-beta)]"
 paths plugins/beta/scripts/b.sh plugins/alpha/README.md
-expect two-plugins "t11=alpha beta" "targets=[$(g alpha),$(g alpha-two),$(g beta),$(g ownership)]"
+expect two-plugins "t11=alpha beta" "targets=[$(g alpha),$(g alpha-two),$(g beta),$(g ownership),$(sel P912-gov-adapt-alpha P914-gov-adapt-beta)]"
 paths plugins/beta/blueprints/site/main.yaml docs/framework/PHILOSOPHY.md
-expect plugin-and-docs t11=beta "targets=[$(g beta),$(g ownership),$(sel P908-harness-docs)]"
+expect plugin-and-docs t11=beta "targets=[$(g beta),$(g ownership),$(sel P908-harness-docs P914-gov-adapt-beta)]"
 paths plugins/gamma/x.sh; expect new-plugin "t11=beta gamma" "targets=[$(g ownership)]"
+# The adapter controls tied to a plugin (ADAPTS, ADR-035): a change to the plugin selects
+# them; a change to the plugin that owns the adapters runs its groups whole instead
+paths tests/plugins/alpha/test-a.sh; expect plugin-tests-alpha-adapters t11=alpha "targets=[$(g alpha),$(g alpha-two),$(g ownership),$(sel P912-gov-adapt-alpha)]"
+paths plugins/gov/scripts/adapt.awk
+expect adapters-owner-whole "t11=beta gov" "targets=[$(g ownership),$(g gov-adapters-1),$(g gov-adapters-2)]"
+paths plugins/gov/README.md plugins/alpha/README.md
+expect adapters-owner-and-tied "t11=alpha beta gov" "targets=[$(g alpha),$(g alpha-two),$(g ownership),$(g gov-adapters-1),$(g gov-adapters-2)]"
 
 # Behavior tests that read files outside their plugin
 paths skills/lloydbriantech-ascent/references/contract.md; expect reader-file t11=alpha
@@ -206,8 +217,21 @@ unset SCOPE_TESTS
 # every group, whatever group the caller runs (a negative control runs this inside one)
 export ASCENT_MUTANT_GROUP= ASCENT_MUTANT_IDS=
 if bash "$ROOT/make/test-mutants.sh" --list > "$WORK/real" 2> "$WORK/real.err" && [ -s "$WORK/real" ]; then
-  if awk -F'\t' 'NF != 8 || $2 !~ /^P[0-9]+-/ || $4 !~ /^(edit|rm|expect)$/ || $7 !~ /^[01]$/ || $8 !~ /^[01]$/ { bad = 1 } END { exit bad }' "$WORK/real"; then ok
-  else bad "a --list line is malformed: $(awk -F'\t' 'NF != 8 || $2 !~ /^P[0-9]+-/' "$WORK/real" | head -1)"; fi
+  if awk -F'\t' 'NF != 9 || $2 !~ /^P[0-9]+-/ || $4 !~ /^(edit|rm|expect)$/ || $7 !~ /^[01]$/ || $8 !~ /^[01]$/ || $9 !~ /^(-|ascent-[a-z]+)$/ { bad = 1 } END { exit bad }' "$WORK/real"; then ok
+  else bad "a --list line is malformed: $(awk -F'\t' 'NF != 9 || $2 !~ /^P[0-9]+-/ || $9 !~ /^(-|ascent-[a-z]+)$/' "$WORK/real" | head -1)"; fi
+  # Every ADAPTS plugin is a plugin directory
+  nodir=$(awk -F'\t' '$9 != "-" { print $9 }' "$WORK/real" | sort -u | while IFS= read -r q; do [ -d "$ROOT/plugins/$q" ] || printf '%s ' "$q"; done)
+  if [ -z "$nodir" ]; then ok; else bad "ADAPTS names no plugin directory: $nodir"; fi
+  # The real tags (ADR-035): a change to one plugin selects the adapter controls tied to it
+  # (a new file, so no control's own file is involved)
+  for c in "ascent-ux P1324" "ascent-docs P1325 P1326 P1333 P1706" "ascent-delivery P1327" "ascent-ai P1998 P1999 P2053 P2054 P2055"; do
+    # shellcheck disable=SC2086  # each case is a plugin and its ids, split on purpose
+    set -- $c; q=$1; shift
+    printf 'plugins/%s/new-file.md\n' "$q" > "$WORK/paths"
+    got=$(ASCENT_SCOPE_MANIFEST="$WORK/real" ASCENT_SCOPE_PATHS="$WORK/paths" ASCENT_SCOPE_DIFF=/dev/null bash "$SCOPE" 2>/dev/null \
+      | sed -n 's/^targets=.*{"name":"selected","group":"all","ids":"\([^"]*\)"}.*/\1/p' | tr ' ' '\n' | sed 's/-.*//' | tr '\n' ' ' | sed 's/ $//')
+    if [ "$got" = "$*" ]; then ok; else bad "a change to plugins/$q selects '$got', expected '$*'"; fi
+  done
   dup=$(cut -f2 "$WORK/real" | sort | uniq -d | head -3 | tr '\n' ' ')
   if [ -z "$dup" ]; then ok; else bad "control ids used twice: $dup"; fi
   want=$(bash "$ROOT/make/test-mutants.sh" --groups-json | tr -d '[]"' | tr ',' ' ' | sed 's/^core //')

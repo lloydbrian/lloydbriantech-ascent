@@ -4,8 +4,10 @@ description: >-
   Use when asked "what security issues exist?", "enumerate security findings"
   or "check security baseline", or before a deploy. Lists point-in-time
   findings across six surfaces: env-file scope, hardcoded credentials,
-  container privilege, nginx security headers, production URL schemes and
-  dynamic code execution (eval, new Function). Not
+  container privilege, nginx security headers, production URL schemes, and
+  dynamic code and injection sinks (eval, new Function, weak password hashing,
+  raw HTML sinks, SQL built from strings); credentials include git history and
+  secrets behind a public build prefix. Not
   for an overall rating (use ascent-sec-posture) or full .env discipline (use
   ascent-env-audit).
 version: <<PROJECT_VERSION>>
@@ -13,6 +15,7 @@ allowed-tools:
   - Read
   - Grep
   - Glob
+  - Bash(git log:*)
 ---
 
 # ascent-security-audit
@@ -31,7 +34,8 @@ This is a sibling skill to [ascent-sec-posture](../ascent-sec-posture/SKILL.md).
 ## Inputs
 
 - **`.gitignore`** — must list `.env`
-- **Source code** — scanned for credential patterns and dynamic code execution
+- **Source code** — scanned for credential patterns, dynamic code and injection sinks
+- **Git history** — the lines every commit added, scanned for credential patterns
 - **Compose files and Dockerfiles** — container privilege checks
 - **nginx config** (optional) — security header validation
 
@@ -40,7 +44,7 @@ This is a sibling skill to [ascent-sec-posture](../ascent-sec-posture/SKILL.md).
 Detect, don't ask. For each surface, use the first locations that exist and say in the report which ones were used:
 
 - **Source code:** `backend/`, `frontend/`, `server/`, `src/`, `app/`, `api/`, skipping `node_modules/`, `dist/`, `build/`, `vendor/` and `.git/`
-- **Scripts** (Step 6 only): `scripts/` and root-level `*.js`, `*.mjs`, `*.cjs` and `*.ts` files, with the same skips
+- **Scripts** (Step 6 only, not the password check): `scripts/` and root-level `*.js`, `*.mjs`, `*.cjs` and `*.ts` files, with the same skips
 - **Compose files:** `*compose*.yml` or `*compose*.yaml` at the project root or one directory down
 - **Dockerfiles:** any `Dockerfile*` outside the skipped directories
 - **nginx config:** `*.conf` files under an `nginx/` directory, or `nginx*.conf` anywhere; when several exist, assess the one whose name contains `prod` first
@@ -57,7 +61,9 @@ Every finding carries a severity from this table. [ascent-sec-posture](../ascent
 | `.env` not ignored by `.gitignore` (including no `.gitignore` at all) | High |
 | `.env` committed to git, now or in history | High |
 | A Dockerfile copies `.env` into an image | High |
-| Hardcoded credential pattern in source | High |
+| Hardcoded credential pattern in source, or in git history | High |
+| A secret-named variable behind a public prefix (`NEXT_PUBLIC_`, `VITE_`…), or `service_role` in front-end code | High |
+| A password stored in plain text or hashed with a fast hash (md5, sha1, sha256, sha512) | High |
 | Privileged container, added capabilities, host networking or a mounted Docker socket | High |
 | `.env` not ignored by `.dockerignore` | Medium |
 | `.env.example` ships a value or a `REPLACE_ME`-style placeholder | Medium |
@@ -65,6 +71,8 @@ Every finding carries a severity from this table. [ascent-sec-posture](../ascent
 | `http://` external URL in a production config | Medium |
 | Short hardcoded credential (4–7 characters, e.g. a PIN) in source | Medium |
 | Dynamic code execution (`eval`, `new Function`) in source | Medium |
+| A raw HTML sink fed a non-literal value (`innerHTML`, `dangerouslySetInnerHTML`, `v-html`, `{@html`, `document.write`, `\|safe`, `mark_safe`) | Medium |
+| SQL built from strings in a query call ("verify") | Medium |
 | A variable read in code is not declared in `.env.example` | Low |
 | No `.env.example` (no secrets inventory) | Low |
 | Only a deprecated header present (e.g. `X-XSS-Protection`) | Info |
@@ -98,11 +106,27 @@ The skill executes these steps in order. Step numbers are local to this skill.
 
 Not findings (skip them): values that read from the environment (`process.env…`, `os.environ…`, `getenv(…)`, `ENV[…]`, `$VAR`, `${VAR}`), empty values, `true`/`false`/`null` (quoted or not), unquoted numbers, and quoted strings containing spaces (labels, i18n text). Skip `node_modules/`, `dist/`, `build/`, `vendor/` and `.git/` by directory.
 
-Known limits: secrets shorter than 4 characters, short secrets under key names without a credential word, values split across lines, and secrets in binary files are not detected. Locale files can still produce false positives; confirm before acting.
+**In git history (High):** run the same secret-assignment and cloud-key patterns over the lines every commit added, read-only:
+
+```bash
+git log -p --all --no-color --no-ext-diff --format='@@ascent-commit %h'
+```
+
+Skip the vendored and built directories. History reports what the current scan cannot see, so skip:
+- a line that is still in the file today: the current scan reports it;
+- in code, a value that is not a quoted literal (an identifier such as `token = sessionToken` is not a secret); in a config file (`.env*`, `.ini`, `.cfg`, `.conf`, `.properties`, YAML, TOML) an unquoted value still counts;
+- a placeholder (`example`, `placeholder`, `changeme`, `dummy`, `your-`, `xxxx`, `redacted`), which covers AWS's published example key ending in `EXAMPLE`;
+- a name that refers to a secret rather than holding one (it ends in `name`, `id`, `arn`, `path`, `file`, `url`, `uri`, `region`, `type`, `count`, `length`, `header`, `field`, `prefix` or `label`, such as `secretName` or `SecretId`), unless the line holds a cloud key.
+
+Read the history byte for byte (`LC_ALL=C`): a file that is not UTF-8 must neither stop the scan nor hide a hit. Report each hit once per commit and file as `<file> (commit <short>) — credential in git history`, never the value or the line. A credential that was ever committed must be treated as leaked even if a later commit removed it: **rotate it first**. Purging it from history (`git filter-repo`, BFG) rewrites every clone's history and is the operator's call, never part of this skill. Not a git repository: report history as not assessed.
+
+**Behind a public prefix (High):** a build tool ships every variable with a public prefix to the browser. Report a variable whose prefix is `NEXT_PUBLIC_`, `VITE_`, `REACT_APP_`, `EXPO_PUBLIC_`, `PUBLIC_`, `NUXT_PUBLIC_` or `GATSBY_` and whose name holds `SECRET`, `PRIVATE`, `SERVICE_ROLE`, `PASSWORD` or `TOKEN`, in the source code or `.env.example` (never read `.env`), as `secret behind a public prefix`. Report `service_role` in front-end code (a `.jsx`, `.tsx`, `.vue` or `.svelte` file, or a file under `frontend/`, `client/`, `components/`, `pages/` or `public/`) as `service_role key in front-end code`. `ANON_KEY` and `PUBLISHABLE_KEY` are public by design and pass, as does `service_role` in server code. A name that refers to a secret rather than holding one passes: one ending in `_URL`, `_URI`, `_ENDPOINT`, `_NAME`, `_ID`, `_PATH`, `_FILE`, `_HEADER`, `_FIELD`, `_PREFIX`, `_LABEL`, `_TYPE`, `_COUNT`, `_LENGTH`, `_LEN`, `_TTL`, `_EXPIRY` or `_REGION`.
+
+Known limits: secrets shorter than 4 characters, short secrets under key names without a credential word, values split across lines, and secrets in binary files are not detected. Locale files can still produce false positives; confirm before acting. A front-end file outside those extensions and folders is read as server code.
 
 **Action on PASS:** Report "Hardcoded credentials — PASS. No credential patterns detected."
 
-**Action on FAIL:** List each finding as `file:line — <rule>` (`hardcoded secret` or `cloud access key`, both High; `short hardcoded secret`, Medium), one line per `file:line` even if several rules match (the High rule wins). **Never print the matched value or the matched line** — a real key in the report is a second leak. Example: "Hardcoded credentials — FAIL (High). backend/routes/pay.js:4 — hardcoded secret. Verify and move it to the environment." False positives are possible (test fixtures, documentation examples); say so, but keep the High rating until a person has confirmed it.
+**Action on FAIL:** List each finding as `file:line — <rule>` (`hardcoded secret`, `cloud access key`, `secret behind a public prefix` and `service_role key in front-end code`, all High; `short hardcoded secret`, Medium; history hits as above), one line per `file:line` even if several rules match (the High rule wins). **Never print the matched value or the matched line** — a real key in the report is a second leak. Example: "Hardcoded credentials — FAIL (High). backend/routes/pay.js:4 — hardcoded secret. Verify and move it to the environment." False positives are possible (test fixtures, documentation examples); say so, but keep the High rating until a person has confirmed it.
 
 ### Step 3 — Container privilege
 
@@ -140,9 +164,9 @@ Exclude: `localhost`, `127.0.0.1` and `[::1]`; single-label hostnames with no do
 
 **Action on WARNING:** List each finding. "Production URLs — WARNING. [file:line] uses http:// — verify this is intentional."
 
-### Step 6 — Dynamic code execution
+### Step 6 — Dynamic code and injection sinks
 
-**Condition:** Scan code files (`.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.tsx`, `.mts`, `.cts`, `.vue`, `.svelte`, `.html`, `.htm`, `.py`, `.rb`, `.php`) in the source code and scripts locations (see Locating sources) for:
+**Dynamic code execution (Medium).** Scan code files (`.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.tsx`, `.mts`, `.cts`, `.vue`, `.svelte`, `.html`, `.htm`, `.py`, `.rb`, `.php`) in the source code and scripts locations (see Locating sources) for:
 
 - `eval(` as a standalone call, or `window.eval(` / `globalThis.eval(`
 - `new Function(`
@@ -151,9 +175,17 @@ Not findings (skip them): lines whose first non-blank characters are `//`, `#`, 
 
 Known limits: a call inside a string or after a trailing comment on the same line is still reported, and indirect forms (`setTimeout("…")`, `Function(…)` without `new`, Python `exec`) are not detected.
 
-**Action on PASS:** Report "Dynamic code execution — PASS. No eval or new Function in source."
+**Password storage (High).** In the code files of the source code (not scripts), report `password hashed with a fast hash` for `md5`, `sha1`, `sha256` or `sha512` on the same line as a value named `password`, `passwd` or `pwd` (a name that goes on with `reset`, `token`, `expir`, `changed`, `updated`, `hint`, `policy`, `length`, `min`, `max`, `strength` or `rule`, such as `passwordResetToken`, is not a password), and `password stored in plain text` for a password field set straight from the request (`req.body`, `request.form`, `request.json`, `request.POST`, `request.data`, `params`, `ctx.request`). A file that names `bcrypt`, `argon2`, `scrypt` or `pbkdf2` is not flagged for either; one that names a hashing helper (`hashPassword`, `make_password`, `password_hash`, `has_secure_password`, `set_password`, `passlib`) is not flagged for the plain store.
 
-**Action on FAIL (Medium):** List each finding as `file:line — dynamic code execution (eval)` or `(new Function)`. Example: "Dynamic code execution — FAIL (Medium). scripts/build.mjs:12 — dynamic code execution (new Function). If the input can come from a fetched page, a user or a file someone else controls, it runs as code; parse it as data (`JSON.parse`) or use an explicit allow-list instead."
+**Raw HTML sinks (Medium).** In code and template files (also `.j2`, `.jinja`, `.jinja2`, `.njk`), report `raw HTML sink (<sink>)` for `innerHTML` or `outerHTML` assigned anything but a string literal (a template literal with `${` is not one), `insertAdjacentHTML` with a non-literal second argument, `dangerouslySetInnerHTML`, `v-html`, `{@html`, `document.write`, the `|safe` filter and `mark_safe(`. `el.innerHTML = ""` and other literal-only assignments are not findings; `textContent` is the safe alternative.
+
+**SQL built from strings (Medium, "verify").** Report `SQL built from strings (verify)` for a call to `execute`, `executemany`, `query`, `raw`, `$queryRawUnsafe` or `$executeRawUnsafe` on a line with a `SELECT`, `INSERT`, `UPDATE` or `DELETE` string joined with `+`, the `%` operator, `.format(`, an f-string with `{` or a template literal with `${`. Placeholders (`$1`, `?`, `%s` with a separate argument) are not findings. Only a person can tell whether the joined value is a constant, so the finding says "verify".
+
+Not findings for all three: commented lines and the skipped directories. Known limits: these are patterns, not taint analysis. A query or HTML string built on another line is not seen, and a sink fed only constants is still reported.
+
+**Action on PASS:** Report "Dynamic code and injection sinks — PASS. No eval, new Function, weak password storage, raw HTML sink or string-built SQL in source."
+
+**Action on FAIL:** List each finding as `file:line — <rule>`, rated by the table. Example: "Dynamic code and injection sinks — FAIL (High). src/user.js:12 — password hashed with a fast hash; src/view.js:4 — raw HTML sink (innerHTML)." For `eval` and `new Function`: if the input can come from a fetched page, a user or a file someone else controls, it runs as code; parse it as data (`JSON.parse`) or use an explicit allow-list instead. For passwords: use bcrypt, argon2id or scrypt. For HTML: set `textContent`, or sanitise with a maintained library. For SQL: pass values as parameters.
 
 ### Step 7 — Aggregate and report
 
@@ -171,7 +203,7 @@ ascent-security-audit: 6/6 checks passing
   Container privilege    PASS (no escalation)
   Nginx security headers PASS (5/5 headers in every server, no block drops them)
   Production URLs        PASS (no unencrypted external URLs)
-  Dynamic code execution PASS (no eval or new Function)
+  Dynamic code and sinks PASS (no eval, weak password storage, raw HTML or string-built SQL)
 ```
 
 ### Example 2 — .env not ignored

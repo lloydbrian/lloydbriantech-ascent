@@ -87,6 +87,10 @@
 #        caught the control last time, from make/mutant-order.tsv (ADR-029).
 #        ASCENT_T14_SELFTEST=0 skips T14. make test-mutants sets it, except for the
 #        controls that edit fast mode itself.
+#        ASCENT_ADAPTER_ONLY=<plugin>/<checker> runs only that checker's part of
+#        ascent-governance's test-adapters (ADR-035): make test-mutants sets it, in
+#        fast mode only, for a control tied to that checker (ADAPTS=). Outside fast
+#        mode it is refused (exit 2): a gate must never pass on a slice of the test.
 # Portable: GNU/Linux and BSD/macOS, bash 3.2+.
 
 set -euo pipefail
@@ -110,6 +114,9 @@ for l in ${ASCENT_ONLY:-}; do
 done
 run() { [ -z "$ONLY" ] || case "$ONLY" in *" $1 "*) true ;; *) false ;; esac; }  # SECTION — does this run include it?
 FAST=${ASCENT_T11_FAST:-0}
+if [ -n "${ASCENT_ADAPTER_ONLY:-}" ] && [ "$FAST" != 1 ]; then
+  echo "test-plugins: ASCENT_ADAPTER_ONLY is set outside fast mode (ASCENT_T11_FAST=1); only make test-mutants sets it, for a control tied to one checker" >&2; exit 2
+fi
 
 # Skills that must carry the shared severity table (T5), as plugin:skill.
 SEVERITY_SKILLS="ascent-security:security-audit ascent-security:sec-posture"
@@ -437,7 +444,7 @@ for p in $PLUGINS; do
     else
       # awk reads to the end: grep | head would die of SIGPIPE on long output, and
       # under set -e and pipefail this assignment would end the gate before T11 printed
-      problems="$problems $tn failed: $(awk '/^FAIL/ { if (++n <= 3) print }' "$WORK/t11.out" | cut -c1-100 | tr '\n' ';')"
+      problems="$problems $tn failed: $(awk '/^FAIL/ { if (++n <= 3) print }' "$WORK/t11.out" | cut -c1-400 | tr '\n' ';')"
       [ "$FAST" = 1 ] && break  # T11 has failed; the remaining tests cannot change that
     fi
   done
