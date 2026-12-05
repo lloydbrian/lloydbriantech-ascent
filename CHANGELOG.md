@@ -39,6 +39,7 @@ See [`docs/framework/ROADMAP.md`](docs/framework/ROADMAP.md) for the full roadma
 - `make/test-mutants.sh --list` prints a 9th field, the `ADAPTS` plugin or `-`. `make/gate-scope.sh` selects those controls when their plugin changes: a change to `plugins/ascent-ux/` now runs P1324, and one to `plugins/ascent-docs/` P1325, P1326, P1333 and P1706. A change to `plugins/ascent-governance/` still runs the three adapters groups whole
 - `ascent-governance` 0.3.3: `test-adapters.sh` reads `ASCENT_ADAPTER_ONLY` and refuses a checker that is not in the table; the README lists the adapters and AI control groups
 - `.github/workflows/release.yml`: `softprops/action-gh-release` 3.0.3 → 3.0.4, pinned by SHA (`8a0cd65`). 3.0.4 updates dependencies only, and its `action.yml` is unchanged
+- Negative controls that the first CI run of this release found wrong on Linux: M98 (v0.4.29) broke the still-in-tree check only for macOS's grep, so it is now `M98-history-long-line-truncated`, killed on both platforms, and Test 9c's long line is filled with `a`, because `xxxx` reads as a placeholder and hid the check; P2245 and P2246 match `$` as `[$]`, which GNU sed reads the same as BSD sed; P229 and P791 name `ascent-ops` 0.4.0
 - `make/mutant-order.tsv`: rows for the v0.4.29–v0.4.31 controls, from this release's final fast run
 - Controls P2291–P2298
 
