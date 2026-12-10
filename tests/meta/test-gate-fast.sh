@@ -489,5 +489,51 @@ RC=0; env ADAPTS="$UX" ASCENT_MUTANT_GROUP=fixture-adapts MUTANT_FULL= MUTANT_FA
 if [ "$RC" -eq 2 ] && grep -q '^test-mutants: ADAPTS is set in the environment; only a control.s own line may set it$' "$WORK/g23-env.out"; then ok
 else bad "G23 ADAPTS in the environment was not refused (rc $RC): $(head -2 "$WORK/g23-env.out" | tr '\n' ';')"; fi
 
+# --- G25 an ADAPTS= on a line of its own is refused before any control: as a shell
+# assignment it would narrow every control after it, not one (v0.4.32).
+awk -v a="$UX" '/^mutant_group ascent-security$/ && !done { print "mutant_group fixture-adapts"; print "ADAPTS=" a
+  print "plugin_case P9002-fx-whole T11 plugins/ascent-ux/README.md '\''1s/$/ MUTATED/'\''"; done = 1 } { print }' \
+  "$(dirname "$GATE")/test-mutants.sh" > "$G23/make/test-mutants.sh"
+RC=0; env ASCENT_MUTANT_GROUP=fixture-adapts MUTANT_FULL= MUTANT_FAULT= ADAPTS= bash "$G23/make/test-mutants.sh" --list > "$WORK/g25.out" 2>&1 </dev/null || RC=$?
+if [ "$RC" -eq 2 ] && grep -q '^test-mutants: ADAPTS= on line [0-9][0-9]* stands alone; it must prefix the plugin_case of one control$' "$WORK/g25.out"; then ok
+else bad "G25 an ADAPTS= on a line of its own was not refused (rc $RC): $(head -2 "$WORK/g25.out" | tr '\n' ';')"; fi
+# --- G26 a missing adapter table is named as missing, not as an unknown checker (v0.4.32)
+g23_harness "$UX"; mv "$G23/plugins/ascent-governance/scripts/lib/adapters.tsv" "$WORK/g26.tsv"
+RC=0; env ASCENT_MUTANT_GROUP=fixture-adapts MUTANT_FULL= MUTANT_FAULT= ADAPTS= bash "$G23/make/test-mutants.sh" --list > "$WORK/g26.out" 2>&1 </dev/null || RC=$?
+mv "$WORK/g26.tsv" "$G23/plugins/ascent-governance/scripts/lib/adapters.tsv"
+if [ "$RC" -eq 2 ] && grep -q '^test-mutants: the adapter table plugins/ascent-governance/scripts/lib/adapters.tsv is missing or unreadable$' "$WORK/g26.out"; then ok
+else bad "G26 a missing adapter table was not named as missing (rc $RC): $(head -2 "$WORK/g26.out" | tr '\n' ';')"; fi
+# --- G27 --help documents the 9th --list field and ADAPTS= (v0.4.32)
+HELP=$(bash "$(dirname "$GATE")/test-mutants.sh" --help 2>&1)
+if printf '%s\n' "$HELP" | grep -q "and the plugin of the control's ADAPTS checker" && printf '%s\n' "$HELP" | grep -q '^ADAPTS=<plugin>/<checker>'; then ok
+else bad "G27 --help does not document the 9th --list field and ADAPTS=: $(printf '%s\n' "$HELP" | grep -n -m2 -- '--list\|ADAPTS' | tr '\n' ';')"; fi
+
+# --- G28 --anchors applies every control's edit to a copy of its file and runs no gate:
+# a stale anchor is reported and fails the run, a control that expects ANCHOR MISS passes
+# only when it misses, a sed the platform cannot read is a miss (v0.4.32, lesson L1).
+g28_harness() {  # EXTRA-CONTROL-LINE — the copy's harness, with the fixture group after every other control
+  awk -v x="$1" '/^# --- the end of the controls ---$/ && !done { print "mutant_group fixture-anchors"
+    print "plugin_case P9101-fx-good T11 plugins/ascent-ux/README.md '\''1s/ux/UX/'\''"
+    print "expect_case \"ANCHOR MISS\" P9102-fx-expected-miss T11 plugins/ascent-ux/README.md '\''s/not in the file/x/'\''"
+    if (x != "") print x; done = 1 } { print }' "$(dirname "$GATE")/test-mutants.sh" > "$G23/make/test-mutants.sh"
+}
+g28_run() {  # sets RC; output in $WORK/g28.out, the stand-in gate's log in $WORK/g28.log
+  : > "$WORK/g28.log"; RC=0
+  env G23_LOG="$WORK/g28.log" ASCENT_MUTANT_GROUP=fixture-anchors ASCENT_MUTANT_IDS= MUTANT_FULL= MUTANT_FAULT= ADAPTS= \
+    bash "$G23/make/test-mutants.sh" --anchors > "$WORK/g28.out" 2>&1 </dev/null || RC=$?
+}
+g28_harness ""; g28_run
+if [ "$RC" -eq 0 ] && [ ! -s "$WORK/g28.log" ] && grep -q '^test-mutants: 2 anchors — 2 apply, 0 changed nothing (group: fixture-anchors, mode: anchors)$' "$WORK/g28.out"; then ok
+else bad "G28 --anchors on two good controls (rc $RC, gate log $(wc -c < "$WORK/g28.log" | tr -d ' ') bytes): $(tail -2 "$WORK/g28.out" | tr '\n' ';')"; fi
+g28_harness "plugin_case P9103-fx-stale T11 plugins/ascent-ux/README.md 's/text that is gone/x/'"; g28_run
+if [ "$RC" -eq 1 ] && [ ! -s "$WORK/g28.log" ] && grep -q '^  ANCHOR MISS  P9103-fx-stale .*plugins/ascent-ux/README.md' "$WORK/g28.out" && grep -q ' 3 anchors — 2 apply, 1 changed nothing ' "$WORK/g28.out"; then ok
+else bad "G28 --anchors did not report a stale anchor (rc $RC): $(grep -E 'ANCHOR|^test-mutants' "$WORK/g28.out" | tr '\n' ';')"; fi
+g28_harness "expect_case \"ANCHOR MISS\" P9104-fx-hits T11 plugins/ascent-ux/README.md '1s/ux/UX/'"; g28_run
+if [ "$RC" -eq 1 ] && grep -q '^  ANCHOR MISS  P9104-fx-hits .*expected to change nothing' "$WORK/g28.out"; then ok
+else bad "G28 --anchors accepted an expected miss that changed the file (rc $RC): $(grep -E 'ANCHOR|^test-mutants' "$WORK/g28.out" | tr '\n' ';')"; fi
+g28_harness "plugin_case P9105-fx-bad-sed T11 plugins/ascent-ux/README.md 's/ux/UX'"; g28_run
+if [ "$RC" -eq 1 ] && grep -q '^  ANCHOR MISS  P9105-fx-bad-sed ' "$WORK/g28.out"; then ok
+else bad "G28 --anchors passed a sed expression the platform cannot read (rc $RC): $(grep -E 'ANCHOR|^test-mutants' "$WORK/g28.out" | tr '\n' ';')"; fi
+
 printf "test-gate-fast: %s/%s PASS\n" "$PASS" "$((PASS + FAIL))"
 [ "$FAIL" -eq 0 ]

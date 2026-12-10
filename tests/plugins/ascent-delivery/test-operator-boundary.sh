@@ -37,11 +37,12 @@ payload() {  # CMD CWD [TOOL]
   local c; c=$(printf '%s' "$1" | json_escape)
   printf '{"session_id":"t","transcript_path":"/dev/null","cwd":"%s","permission_mode":"default","hook_event_name":"PreToolUse","tool_name":"%s","tool_input":{"command":"%s","description":"test"}}' "$2" "${3:-Bash}" "$c"
 }
-run_raw() {  # JSON -> sets RC and ERR
+run_raw() {  # JSON -> sets RC, ERR and OUT
   printf '%s' "$1" | PATH="$SHIM:$PATH" bash "$HOOK" >"$WORK/out" 2>"$WORK/err"; RC=$?
-  ERR=$(cat "$WORK/err")
+  ERR=$(cat "$WORK/err"); OUT=$(cat "$WORK/out")
 }
-check() {  # NAME EXPECT(allow|block) REASON-SUBSTRING
+ASKJSON='^[{]"hookSpecificOutput":[{]"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"([^"\\]|\\.)*"[}][}]$'
+check() {  # NAME EXPECT(allow|block|ask) REASON-SUBSTRING
   local want=0; [ "$2" = block ] && want=2
   if [ "$RC" -ne "$want" ]; then
     FAIL=$((FAIL + 1)); printf "FAIL  [%s] %s: expected %s (exit %s), got exit %s %s\n" "$AWKNAME" "$1" "$2" "$want" "$RC" "$(printf '%s' "$ERR" | head -1)"
@@ -49,6 +50,12 @@ check() {  # NAME EXPECT(allow|block) REASON-SUBSTRING
     FAIL=$((FAIL + 1)); printf "FAIL  [%s] %s: blocked, but reason lacks '%s': %s\n" "$AWKNAME" "$1" "$3" "$(printf '%s' "$ERR" | head -1)"
   elif [ "$2" = block ] && ! printf '%s' "$ERR" | grep -q 'operator runbook'; then
     FAIL=$((FAIL + 1)); printf "FAIL  [%s] %s: blocked without pointing at the operator runbook\n" "$AWKNAME" "$1"
+  elif [ "$2" = allow ] && [ -n "$OUT" ]; then
+    FAIL=$((FAIL + 1)); printf "FAIL  [%s] %s: expected a silent allow, got output: %s\n" "$AWKNAME" "$1" "$(printf '%s' "$OUT" | cut -c1-160)"
+  elif [ "$2" = ask ] && ! printf '%s' "$OUT" | grep -Eq "$ASKJSON"; then
+    FAIL=$((FAIL + 1)); printf "FAIL  [%s] %s: expected one ask decision in JSON on stdout, got: %s\n" "$AWKNAME" "$1" "$(printf '%s' "$OUT" | cut -c1-160)"
+  elif [ "$2" = ask ] && { ! printf '%s' "$OUT" | grep -qF -- "$3" || ! printf '%s' "$OUT" | grep -q 'operator runbook'; }; then
+    FAIL=$((FAIL + 1)); printf "FAIL  [%s] %s: the ask reason lacks '%s' or the operator runbook: %s\n" "$AWKNAME" "$1" "$3" "$(printf '%s' "$OUT" | cut -c1-200)"
   else
     PASS=$((PASS + 1))
   fi
@@ -276,7 +283,7 @@ EOF" 'git push'
   t block 'npm run-script deploy:prod' 'deploy_prod' "$PROJ"
   t allow './scripts/deploy.sh --help' '' "$PROJ"
   t allow 'make build' '' "$PROJ"
-  t allow 'npm run deploy:preview' '' "$PROJ"
+  t ask 'npm run deploy:preview' 'npm run deploy:preview' "$PROJ"
   t allow 'npm run build && npm test' '' "$PROJ2"
   t block 'npx wrangler deploy' 'deploy_prod' "$PROJ2"
   # --- wrappers and option forms (B13, B14) and other shapes
@@ -390,6 +397,53 @@ git push' 'git push'
   t block 'echo ok && modal run train.py' 'modal run'
   t block 'bash -c "sky launch task.yaml"' 'sky launch'
 
+  # --- 0.3.4: a release-like project script the hook cannot see into asks the operator
+  # (a permission prompt with the reason) instead of running silently; a block still wins
+  t ask 'npm run deploy' 'npm run deploy'
+  t ask 'npm run-script release' 'npm run-script release'
+  t ask 'pnpm run publish:docs' 'pnpm run publish:docs'
+  t ask 'yarn deploy' 'yarn deploy'
+  t ask 'bun run upload-assets' 'bun run upload-assets'
+  t ask 'npm --prefix web run ship' 'npm run ship'
+  t ask 'hatch run publish' 'hatch run publish'
+  t ask 'hatch run -e prod deploy' 'hatch run deploy'
+  t ask 'pdm run release' 'pdm run release'
+  t ask 'poetry run ship' 'poetry run ship'
+  t ask 'uv run deploy.py' 'uv run deploy.py'
+  t ask 'npm test && npm run release' 'npm run release'
+  t allow "npm run 'deploy\"q'"
+  t ask "npm run 'deploy:\"q'" 'deploy:\"q'
+  t ask "npm run 'release:a\\b'" 'release:a\\b'
+  t allow 'npm run build'
+  t allow 'npm run deployment-docs'
+  t allow 'npm run predeploy'
+  t allow 'hatch run test'
+  t allow 'pdm run lint'
+  t allow 'yarn install'
+  t allow 'hatch run test && release-notes'
+  t block 'npm run deploy && git push' 'git push'
+  t block 'hatch run publish; git tag v1' 'git tag'
+  t block 'npm publish' 'npm publish'
+  # the final review's forms: a filter or working-directory option, a yarn workspace,
+  # and a runner around npm or yarn; publish through the same forms is blocked
+  t ask 'pnpm -F web deploy' 'pnpm deploy'
+  t ask 'pnpm --filter web run deploy' 'pnpm run deploy'
+  t ask 'yarn --cwd web deploy' 'yarn deploy'
+  t ask 'bun --cwd web run deploy' 'bun run deploy'
+  t ask 'yarn workspace web deploy' 'yarn deploy'
+  t ask 'yarn workspaces foreach -A run deploy' 'yarn run deploy'
+  t ask 'yarn workspaces foreach --include web run deploy' 'yarn run deploy'
+  t ask 'uv run npm run deploy' 'npm run deploy'
+  t ask 'pdm run yarn deploy' 'yarn deploy'
+  t allow 'yarn workspace web build'
+  t allow 'pnpm -F web test'
+  t allow 'uv run npm test'
+  t block 'pnpm -F web publish' 'pnpm publish'
+  t block 'yarn --cwd web publish' 'yarn publish'
+  t block 'yarn workspace web publish' 'yarn publish'
+  t block 'yarn workspace web npm publish' 'yarn npm publish'
+  t block 'yarn workspaces foreach -A npm publish' 'yarn npm publish'
+  t block 'uv run npm publish' 'npm publish'
   # --- 0.3.1: project runners are wrappers, for every rule (uv run, uv tool run, poetry run, pdm run, pipenv run, hatch run)
   t block 'uv run garak --model_type openai --model_name gpt-4o-mini' "garak — $P"
   t block 'uv run --with garak garak --model_type openai --model_name m' 'garak'

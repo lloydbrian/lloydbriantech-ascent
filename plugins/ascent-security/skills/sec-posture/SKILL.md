@@ -6,7 +6,7 @@ description: >-
   severity-classified findings, coverage across security surfaces and gaps,
   computed fresh each run. Not for the list of individual findings (use
   security-audit).
-version: 0.6.1
+version: 0.6.2
 allowed-tools:
   - Read
   - Grep

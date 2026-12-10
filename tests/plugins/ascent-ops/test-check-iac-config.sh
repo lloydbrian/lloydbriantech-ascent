@@ -183,6 +183,15 @@ matrix() {
   mk s11-tf-replica;  printf 'resource "aws_db_instance" "r" {\n  replicate_source_db = aws_db_instance.db.identifier\n  instance_class      = "db.t4g.micro"\n}\n' >> "$WORK/s11-tf-replica/infra/main.tf"; expect_clean s11-tf-replica
   mk s11-cfn-vol;     edit s11-cfn-vol template.yaml "$(subst '      Encrypted: true' '      Encrypted: false')" && expect_only s11-cfn-vol OPS-S11 High
   mk s11-cfn-efs-ref; printf '  Fs:\n    Type: AWS::EFS::FileSystem\n    Properties:\n      Encrypted: !Ref EncryptFs\n' >> "$WORK/s11-cfn-efs-ref/template.yaml"; expect_clean s11-cfn-efs-ref
+  # A reference counts as set, unless it names a parameter whose own Default is literal false.
+  pdef() { printf '$0 == "  ImageTag:" { print "  EncryptDb:"; print "    Type: String"; print "    Default: %s" } { print }' "$1"; }
+  # s11ref NAME DEFAULT — copy NAME gains the EncryptDb parameter, documented in its manual (OPS-S10)
+  s11ref() { mk "$1" && edit "$1" template.yaml "$(pdef "$2")" && printf '| EncryptDb | template.yaml | encrypt at rest |\n' >> "$WORK/$1/manual.md"; }
+  s11ref s11-cfn-ref-false '\"false\"' && printf '  Db:\n    Type: AWS::RDS::DBInstance\n    Properties:\n      StorageEncrypted: !Ref EncryptDb\n' >> "$WORK/s11-cfn-ref-false/template.yaml" && expect_only s11-cfn-ref-false OPS-S11 High
+  if printf '%s\n' "$OUT" | grep -q '^FAIL  OPS-S11 .*parameter EncryptDb, whose Default is false'; then ok; else bad "s11-cfn-ref-false: the message should name the parameter and its false default: $(printf '%s\n' "$OUT" | grep 'OPS-S11')"; fi
+  s11ref s11-cfn-ref-long 'false' && printf '  Vol:\n    Type: AWS::EC2::Volume\n    Properties:\n      Size: 10\n      Encrypted:\n        Ref: EncryptDb\n' >> "$WORK/s11-cfn-ref-long/template.yaml" && expect_only s11-cfn-ref-long OPS-S11 High
+  s11ref s11-cfn-ref-flow 'false' && printf '  Fs:\n    Type: AWS::EFS::FileSystem\n    Properties:\n      Encrypted: { "Ref": "EncryptDb" }\n' >> "$WORK/s11-cfn-ref-flow/template.yaml" && expect_only s11-cfn-ref-flow OPS-S11 High
+  s11ref s11-cfn-ref-true 'true' && printf '  Db:\n    Type: AWS::RDS::DBInstance\n    Properties:\n      StorageEncrypted: !Ref EncryptDb\n' >> "$WORK/s11-cfn-ref-true/template.yaml" && expect_clean s11-cfn-ref-true
   mk s11-cfn-efs;     printf '  Fs:\n    Type: AWS::EFS::FileSystem\n    Properties:\n      PerformanceMode: generalPurpose\n' >> "$WORK/s11-cfn-efs/template.yaml"; expect_only s11-cfn-efs OPS-S11 High
   mk s11-excluded;    printf 'resource "aws_s3_bucket" "b" {\n  bucket = "b"\n}\nresource "aws_dynamodb_table" "t" {\n  name = "t"\n  server_side_encryption {\n    enabled = false\n  }\n}\n' >> "$WORK/s11-excluded/infra/main.tf"; expect_clean s11-excluded
   mkdir -p "$WORK/s11-na"; printf 'resource "aws_s3_bucket" "b" {\n  bucket = "b"\n}\n' > "$WORK/s11-na/main.tf"

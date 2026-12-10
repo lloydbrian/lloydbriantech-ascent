@@ -20,6 +20,7 @@
 #   - harness:         the make test-harness self-tests the scope names, per platform:
 #                      each gate section alone matches the full gate, parallel runs
 #                      match serial (ADR-018)
+#   - gate also runs make test-mutants ANCHORS=1: every control's edit applies
 #   - mutants:         one job per target and platform, in parallel: a whole group,
 #                      or the controls the scope selects by id in one "selected" job
 #       make test-mutants GROUP=<group> IDS=<ids>  named negative controls; any survivor fails.
@@ -212,7 +213,14 @@ jobs:
       - name: Embedded-skill tests
         run: make test-skills
 
+      - name: Negative-control anchors
+        # Every control's edit must change its file under this platform's sed; seconds,
+        # and a GNU/BSD difference is found here, not after a long control run (v0.4.32)
+        run: make test-mutants ANCHORS=1
+
       - name: Plugin gate
+        # runs even when an anchor misses, so one run reports both (the job still fails)
+        if: ${{ !cancelled() }}
         env:
           T11: ${{ needs.scope.outputs.t11 }}
           T13_SELFTEST: ${{ needs.scope.outputs.t13_selftest }}
@@ -275,6 +283,12 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Anchors
+        env:
+          GROUP: ${{ matrix.target.group }}
+          IDS: ${{ matrix.target.ids }}
+        run: make test-mutants GROUP="$GROUP" IDS="$IDS" ANCHORS=1
 
       - name: Negative controls
         env:

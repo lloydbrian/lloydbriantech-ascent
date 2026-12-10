@@ -216,9 +216,16 @@ unset SCOPE_TESTS
 # The repository's own controls
 # every group, whatever group the caller runs (a negative control runs this inside one)
 export ASCENT_MUTANT_GROUP= ASCENT_MUTANT_IDS=
+# A well-formed --list line; the 9th field is - or a kebab-case plugin name, digits and more
+# than one hyphen included (ascent-node-stack). Checked on two made-up lines first (v0.4.32).
+LISTBAD='NF != 9 || $2 !~ /^P[0-9]+-/ || $4 !~ /^(edit|rm|expect)$/ || $7 !~ /^[01]$/ || $8 !~ /^[01]$/ || $9 !~ /^(-|ascent(-[a-z0-9]+)+)$/'
+printf 'g\tP1-x\tT11\tedit\tf\t-\t0\t0\tascent-node-stack2\n' > "$WORK/list-good"
+printf 'g\tP1-x\tT11\tedit\tf\t-\t0\t0\tascent-Node\n' > "$WORK/list-bad"
+if [ -z "$(awk -F'\t' "$LISTBAD" "$WORK/list-good")" ] && [ -n "$(awk -F'\t' "$LISTBAD" "$WORK/list-bad")" ]; then ok
+else bad "the --list line check rejects ascent-node-stack2 or accepts ascent-Node"; fi
 if bash "$ROOT/make/test-mutants.sh" --list > "$WORK/real" 2> "$WORK/real.err" && [ -s "$WORK/real" ]; then
-  if awk -F'\t' 'NF != 9 || $2 !~ /^P[0-9]+-/ || $4 !~ /^(edit|rm|expect)$/ || $7 !~ /^[01]$/ || $8 !~ /^[01]$/ || $9 !~ /^(-|ascent-[a-z]+)$/ { bad = 1 } END { exit bad }' "$WORK/real"; then ok
-  else bad "a --list line is malformed: $(awk -F'\t' 'NF != 9 || $2 !~ /^P[0-9]+-/ || $9 !~ /^(-|ascent-[a-z]+)$/' "$WORK/real" | head -1)"; fi
+  if [ -z "$(awk -F'\t' "$LISTBAD" "$WORK/real")" ]; then ok
+  else bad "a --list line is malformed: $(awk -F'\t' "$LISTBAD" "$WORK/real" | awk 'NR == 1')"; fi
   # Every ADAPTS plugin is a plugin directory
   nodir=$(awk -F'\t' '$9 != "-" { print $9 }' "$WORK/real" | sort -u | while IFS= read -r q; do [ -d "$ROOT/plugins/$q" ] || printf '%s ' "$q"; done)
   if [ -z "$nodir" ]; then ok; else bad "ADAPTS names no plugin directory: $nodir"; fi

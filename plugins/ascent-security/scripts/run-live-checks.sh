@@ -186,7 +186,7 @@ case "$URL" in
     reqat "http://$HOSTPART${HTTPPORT:+:$HTTPPORT}" https-redirect GET /
     if [ "$DRY" = 0 ]; then
       d=https=0
-      case "$ST" in 301|302|307|308) tr -d '\r' < "$WORK/hdr" | awk '{ i = index($0, ":"); if (i && tolower(substr($0, 1, i - 1)) == "location") { v = substr($0, i + 1); sub(/^[ \t]+/, "", v); if (tolower(v) ~ /^https:\/\//) f = 1 } } END { exit !f }' && d=https=1 ;; esac
+      case "$ST" in 301|302|303|307|308) tr -d '\r' < "$WORK/hdr" | awk '{ i = index($0, ":"); if (i && tolower(substr($0, 1, i - 1)) == "location") { v = substr($0, i + 1); sub(/^[ \t]+/, "", v); if (tolower(v) ~ /^https:\/\//) f = 1 } } END { exit !f }' && d=https=1 ;; esac
       row https-redirect GET / "$ST" "$d"
     fi ;;
   *) [ "$DRY" = 1 ] || row https-redirect - - - "skipped=http target" ;;

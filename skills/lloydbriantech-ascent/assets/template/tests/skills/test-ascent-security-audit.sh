@@ -260,7 +260,8 @@ password_hash_findings() {
 # anything but a string literal (a template literal with ${ is not one);
 # insertAdjacentHTML whose second argument is not a literal;
 # dangerouslySetInnerHTML; v-html; {@html; document.write and writeln; the |safe
-# filter; mark_safe(. Commented lines are skipped. Prints
+# filter (not JavaScript's || safe); mark_safe(. A literal followed by a // or
+# /* comment is still a literal. Commented lines are skipped. Prints
 # "file:line — raw HTML sink (<sink>)".
 HTML_CODE=("${DYN_CODE[@]}" --include='*.j2' --include='*.jinja' --include='*.jinja2' --include='*.njk')
 html_sink_findings() {
@@ -272,14 +273,15 @@ html_sink_findings() {
   while IFS= read -r f; do
     case "$f" in *.min.js) continue ;; esac
     awk -v file="$f" '
-      function lit(v) { sub(/[ \t;]*$/, "", v); return v ~ /^"[^"]*"$/ || v ~ /^\047[^\047]*\047$/ || (v ~ /^`[^`]*`$/ && v !~ /\$\{/) }
+      # a string literal, alone or followed by a // or /* comment
+      function lit(v) { sub(/[ \t;]*$/, "", v); return v ~ /^"[^"]*"[ \t;]*(\/\/.*|\/\*([^*]|\*+[^*\/])*(\*+\/[ \t;]*)?)?$/ || v ~ /^\047[^\047]*\047[ \t;]*(\/\/.*|\/\*([^*]|\*+[^*\/])*(\*+\/[ \t;]*)?)?$/ || (v ~ /^`[^`]*`[ \t;]*(\/\/.*|\/\*([^*]|\*+[^*\/])*(\*+\/[ \t;]*)?)?$/ && v !~ /^`[^`]*\$\{/) }
       function out(w) { print file ":" FNR " — raw HTML sink (" w ")" }
       /^[ \t]*(\/\/|#|\*|\/\*|<!--)/ { next }
       /dangerouslySetInnerHTML/ { out("dangerouslySetInnerHTML"); next }
       /(^|[ \t])v-html[ \t]*=/ { out("v-html"); next }
       /\{@html[ \t]/ { out("{@html"); next }
       /document\.write(ln)?[ \t]*\(/ { out("document.write"); next }
-      /\|[ \t]*safe([^A-Za-z0-9_]|$)/ { out("|safe"); next }
+      /(^|[^|])\|[ \t]*safe([^A-Za-z0-9_]|$)/ { out("|safe"); next }
       /(^|[^A-Za-z0-9_])mark_safe[ \t]*\(/ { out("mark_safe"); next }
       match($0, /\.(innerHTML|outerHTML)[ \t]*\+?=[ \t]*/) {
         w = substr($0, RSTART + 1, 9); rest = substr($0, RSTART + RLENGTH)
@@ -295,8 +297,8 @@ html_sink_findings() {
 # Reusable: SQL built from strings (skill Step 6, Medium, "verify"). In code
 # files of the source directories and scripts/: a call to execute, executemany,
 # query, raw, $queryRawUnsafe or $executeRawUnsafe on a line with a SELECT,
-# INSERT, UPDATE or DELETE string joined with +, % (the operator, not a %s
-# placeholder), .format(, an f-string with { or a template literal with ${.
+# INSERT, UPDATE or DELETE string joined with +, % (the operator outside the
+# string, not a %s placeholder or a LIKE wildcard inside it), .format(, an f-string with { or a template literal with ${.
 # Placeholders ($1, ?, %s with a separate argument) and commented lines are not
 # findings. A query built on another line is not seen. Prints file:line only.
 sql_string_findings() {
@@ -308,10 +310,12 @@ sql_string_findings() {
   while IFS= read -r f; do
     awk -v file="$f" '
       /^[ \t]*(\/\/|#|\*|\/\*)/ { next }
-      { l = tolower($0) }
+      # s: the line with every string literal emptied, so a % inside a string
+      # (a LIKE wildcard) is never read as the % operator
+      { l = tolower($0); s = l; gsub(/"[^"]*"/, "\"\"", s); gsub(/\047[^\047]*\047/, "\047\047", s) }
       l !~ /(^|[^a-z0-9_])(execute|executemany|query|raw|\$queryrawunsafe|\$executerawunsafe)[ \t]*\(/ { next }
       l !~ /["\047`][ \t]*(select|insert|update|delete)[ \t]/ { next }
-      l ~ /["\047`][ \t]*\+/ || l ~ /\+[ \t]*["\047`]/ || l ~ /["\047][ \t]*%[ \t]*[a-z_(]/ || l ~ /["\047]\.format\(/ ||
+      l ~ /["\047`][ \t]*\+/ || l ~ /\+[ \t]*["\047`]/ || s ~ /["\047][ \t]*%[ \t]*[a-z_(]/ || l ~ /["\047]\.format\(/ ||
       (l ~ /(^|[^a-z0-9_])f["\047]/ && l ~ /\{/) || l ~ /\$\{/ { print file ":" FNR " — SQL built from strings (verify)" }' "$f"
   done
 }
@@ -884,6 +888,13 @@ el.innerHTML += "<br>";
 document.write(location.hash);
 // el.innerHTML = comment.body;
 el.textContent = comment.body;
+el.innerHTML = "<p>ok</p>"; // reset
+el.innerHTML = '<b>x</b>'; /* note */
+const show = enabled || safe;
+el.innerHTML = draft; // TODO
+el.innerHTML = "" /* clear */ + userHtml;
+el.innerHTML = "" /* a */ + userHtml /* b */;
+el.innerHTML = "<hr>"; /* spans
 EOF
 printf '<div dangerouslySetInnerHTML={{ __html: post }} />\n' > "$FIXTURES_DIR/src/Post.jsx"
 printf '<div v-html="bio"></div>\n<p>{{ bio }}</p>\n' > "$FIXTURES_DIR/src/Bio.vue"
@@ -893,12 +904,13 @@ printf 'return mark_safe(text)\n' > "$FIXTURES_DIR/src/views.py"
 printf 'el.innerHTML = x;\n' > "$FIXTURES_DIR/src/node_modules/x/i.js"
 HTML_OUT=$(html_sink_findings "$FIXTURES_DIR" | sed "s|^$FIXTURES_DIR/||" | LC_ALL=C sort)
 HTML_WANT=$(printf '%s\n' "src/view.js:4 — raw HTML sink (innerHTML)" "src/view.js:5 — raw HTML sink (outerHTML)" \
+  "src/view.js:15 — raw HTML sink (innerHTML)" "src/view.js:16 — raw HTML sink (innerHTML)" "src/view.js:17 — raw HTML sink (innerHTML)" \
   "src/view.js:6 — raw HTML sink (insertAdjacentHTML)" "src/view.js:9 — raw HTML sink (document.write)" \
   "src/Post.jsx:1 — raw HTML sink (dangerouslySetInnerHTML)" "src/Bio.vue:1 — raw HTML sink (v-html)" \
   "src/Note.svelte:1 — raw HTML sink ({@html)" "src/templates/bio.html:1 — raw HTML sink (|safe)" \
   "src/views.py:1 — raw HTML sink (mark_safe)" | LC_ALL=C sort)
 if [ "$HTML_OUT" = "$HTML_WANT" ]; then
-  assert_pass "HTML sinks: 9 found (innerHTML, outerHTML template, insertAdjacentHTML, document.write, dangerouslySetInnerHTML, v-html, {@html, |safe, mark_safe); empty, quoted, static-template and += literal assignments, textContent, comments and node_modules pass"
+  assert_pass "HTML sinks: 12 found (innerHTML four times: one with a trailing comment, two with code after a closed block comment; outerHTML template, insertAdjacentHTML, document.write, dangerouslySetInnerHTML, v-html, {@html, |safe, mark_safe); empty, quoted, static-template and += literal assignments, a literal with a trailing comment, JS || safe, textContent, comments and node_modules pass"
 else
   assert_fail "HTML sinks:
   got:  $(printf '%s' "$HTML_OUT" | tr '\n' ';')
@@ -924,13 +936,16 @@ cur.execute("INSERT INTO t VALUES (%s)" % value)
 cur.execute("delete from t where id = {}".format(i))
 cur.execute("SELECT * FROM users WHERE name = %s", (name,))
 # cur.execute("SELECT " + x)
+cur.execute("SELECT * FROM users WHERE name LIKE '%admin%'")
+cur.execute("SELECT * FROM t WHERE a LIKE '% x' AND b = '%s'" % v)
 EOF
 SQL_OUT=$(sql_string_findings "$FIXTURES_DIR" | sed "s|^$FIXTURES_DIR/||" | LC_ALL=C sort)
 SQL_WANT=$(printf '%s\n' "src/repo.js:1 — SQL built from strings (verify)" "src/repo.js:2 — SQL built from strings (verify)" \
   "src/repo.js:4 — SQL built from strings (verify)" "api/repo.py:1 — SQL built from strings (verify)" \
-  "api/repo.py:2 — SQL built from strings (verify)" "api/repo.py:3 — SQL built from strings (verify)" | LC_ALL=C sort)
+  "api/repo.py:2 — SQL built from strings (verify)" "api/repo.py:3 — SQL built from strings (verify)" \
+  "api/repo.py:7 — SQL built from strings (verify)" | LC_ALL=C sort)
 if [ "$SQL_OUT" = "$SQL_WANT" ]; then
-  assert_pass "SQL strings: + join, template literal, \$queryRawUnsafe, f-string, % and .format found (6); \$1, ?, %s with arguments, a constant and a comment pass"
+  assert_pass "SQL strings: + join, template literal, \$queryRawUnsafe, f-string, % twice (one beside a LIKE wildcard) and .format found (7); \$1, ?, %s with arguments, a constant, a LIKE wildcard in a constant and a comment pass"
 else
   assert_fail "SQL strings:
   got:  $(printf '%s' "$SQL_OUT" | tr '\n' ';')

@@ -10,7 +10,7 @@ description: >-
   secrets behind a public build prefix. Not
   for an overall rating (use sec-posture) or full .env discipline (use
   env-audit).
-version: 0.6.1
+version: 0.6.2
 allowed-tools:
   - Read
   - Grep
@@ -179,9 +179,9 @@ Known limits: a call inside a string or after a trailing comment on the same lin
 
 **Password storage (High).** In the code files of the source code (not scripts), report `password hashed with a fast hash` for `md5`, `sha1`, `sha256` or `sha512` on the same line as a value named `password`, `passwd` or `pwd` (a name that goes on with `reset`, `token`, `expir`, `changed`, `updated`, `hint`, `policy`, `length`, `min`, `max`, `strength` or `rule`, such as `passwordResetToken`, is not a password), and `password stored in plain text` for a password field set straight from the request (`req.body`, `request.form`, `request.json`, `request.POST`, `request.data`, `params`, `ctx.request`). A file that names `bcrypt`, `argon2`, `scrypt` or `pbkdf2` is not flagged for either; one that names a hashing helper (`hashPassword`, `make_password`, `password_hash`, `has_secure_password`, `set_password`, `passlib`) is not flagged for the plain store.
 
-**Raw HTML sinks (Medium).** In code and template files (also `.j2`, `.jinja`, `.jinja2`, `.njk`), report `raw HTML sink (<sink>)` for `innerHTML` or `outerHTML` assigned anything but a string literal (a template literal with `${` is not one), `insertAdjacentHTML` with a non-literal second argument, `dangerouslySetInnerHTML`, `v-html`, `{@html`, `document.write`, the `|safe` filter and `mark_safe(`. `el.innerHTML = ""` and other literal-only assignments are not findings; `textContent` is the safe alternative.
+**Raw HTML sinks (Medium).** In code and template files (also `.j2`, `.jinja`, `.jinja2`, `.njk`), report `raw HTML sink (<sink>)` for `innerHTML` or `outerHTML` assigned anything but a string literal (a template literal with `${` is not one), `insertAdjacentHTML` with a non-literal second argument, `dangerouslySetInnerHTML`, `v-html`, `{@html`, `document.write`, the `|safe` filter and `mark_safe(`. `el.innerHTML = ""` and other literal-only assignments are not findings, even with a `//` comment or a `/* */` comment after the literal; code after a closed comment (`"" /* clear */ + html`) is read, so that line is a finding; JavaScript's `|| safe` is not the filter; `textContent` is the safe alternative.
 
-**SQL built from strings (Medium, "verify").** Report `SQL built from strings (verify)` for a call to `execute`, `executemany`, `query`, `raw`, `$queryRawUnsafe` or `$executeRawUnsafe` on a line with a `SELECT`, `INSERT`, `UPDATE` or `DELETE` string joined with `+`, the `%` operator, `.format(`, an f-string with `{` or a template literal with `${`. Placeholders (`$1`, `?`, `%s` with a separate argument) are not findings. Only a person can tell whether the joined value is a constant, so the finding says "verify".
+**SQL built from strings (Medium, "verify").** Report `SQL built from strings (verify)` for a call to `execute`, `executemany`, `query`, `raw`, `$queryRawUnsafe` or `$executeRawUnsafe` on a line with a `SELECT`, `INSERT`, `UPDATE` or `DELETE` string joined with `+`, the `%` operator, `.format(`, an f-string with `{` or a template literal with `${`. Placeholders (`$1`, `?`, `%s` with a separate argument) are not findings, and a `%` inside the string, such as a `LIKE '%admin%'` wildcard, is not the operator. Only a person can tell whether the joined value is a constant, so the finding says "verify".
 
 Not findings for all three: commented lines and the skipped directories. Known limits: these are patterns, not taint analysis. A query or HTML string built on another line is not seen, and a sink fed only constants is still reported.
 

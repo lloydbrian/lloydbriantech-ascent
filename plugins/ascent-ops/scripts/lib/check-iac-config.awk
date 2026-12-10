@@ -83,6 +83,8 @@ function cfnEnd() {
   if (sec == "Resources") {
     if (rtype == "AWS::SecretsManager::Secret") { SECRET[++NSEC] = item; SECAT[NSEC] = FN ":" itemL }
     if (rtype == "AWS::SecretsManager::RotationSchedule" && rotref != "") ROT[rotref] = 1
+    # A reference is judged at the end, when every parameter's Default is known.
+    if ((rtype in CKEY) && cEnc == 1 && !cInh && cRef != "") { NPEND++; PENDK[NPEND] = FN SUBSEP cRef; PENDAT[NPEND] = FN ":" itemL; PENDW[NPEND] = rtype " " item " sets " CKEY[rtype] " from parameter " cRef ", whose Default is false" }
     if (rtype in CKEY) { CHK["S11"]++; if (cEnc != 1 && !cInh) fail("S11", "High", FN ":" itemL, rtype " " item (cEnc == 0 ? " sets " CKEY[rtype] ": false" : " has no " CKEY[rtype] ": true") "; its data is not encrypted at rest") }
     if (rtype == "AWS::SSM::Parameter") { CHK["S3"]++; if (secretish(item) || secretish(ssmname)) fail("S3", "High", FN ":" itemL, "SSM parameter " item " holds a secret as a plain String (CloudFormation cannot create SecureString); use AWS::SecretsManager::Secret") }
   }
@@ -107,7 +109,7 @@ K == "cfn" {
   if (i == 0) { cfnEnd(); sec = line; sub(/:.*/, "", sec); lvl = -1; next }
   if (sec != "Parameters" && sec != "Resources") next
   if (lvl < 0) lvl = i
-  if (i == lvl) { cfnEnd(); item = trim(line); sub(/:.*/, "", item); itemL = FNR; noecho = 0; cEnc = -1; cInh = 0; rtype = ""; rotref = ""; ssmname = ""; envI = -1; actI = -1; next }
+  if (i == lvl) { cfnEnd(); item = trim(line); sub(/:.*/, "", item); itemL = FNR; noecho = 0; cEnc = -1; cInh = 0; cRef = ""; cRefNext = 0; rtype = ""; rotref = ""; ssmname = ""; envI = -1; actI = -1; next }
   if (rtype == "AWS::KMS::Key") {
     if (line ~ /^ *- +["']?(Sid|Effect|Principal|NotPrincipal|Action|NotAction|Resource|Condition)["']? *:/) kmsFlush()
     if (line ~ /:root["']?( |$)/) kmsRoot = 1
@@ -124,10 +126,17 @@ K == "cfn" {
   if (sec == "Parameters") {
     if (YK == "NoEcho" && YV ~ /^["']?true["']?$/) noecho = 1
     if (YK == "Default" && secretish(item) && literal(YV, 1)) fail("S1", "High", at(), "parameter " item " has a literal Default value")
+    if (YK == "Default" && tolower(YV) ~ /^["']?false["']?$/) PFALSE[FN SUBSEP item] = 1
     next
   }
   if (YK == "Type" && rtype == "") { rtype = YV; gsub(/["']/, "", rtype) }
-  if ((rtype in CKEY) && YK == CKEY[rtype]) cEnc = (tolower(YV) ~ /^["']?false["']?$/) ? 0 : 1
+  # OPS-S11 references: `!Ref P`, `{ Ref: P }`, or `Ref: P` on the line below the key
+  if (cRefNext) { cRefNext = 0; if (YK == "Ref") { cRef = YV; gsub(/["']/, "", cRef) } }
+  if ((rtype in CKEY) && YK == CKEY[rtype]) {
+    cEnc = (tolower(YV) ~ /^["']?false["']?$/) ? 0 : 1
+    if (YV == "") cRefNext = 1
+    else if (YV ~ /^!Ref +/ || YV ~ /^\{ *["']?Ref["']? *: */) { cRef = YV; sub(/^!Ref +/, "", cRef); sub(/^\{ *["']?Ref["']? *: */, "", cRef); sub(/ *\}$/, "", cRef); gsub(/["']/, "", cRef) }
+  }
   # An Aurora member or a read replica takes its encryption from the cluster or the source.
   if (rtype == "AWS::RDS::DBInstance" && YK ~ /^(DBClusterIdentifier|SourceDBInstanceIdentifier)$/) cInh = 1
   if (YK == "SecretId" && YV == "") rotNext = 1
@@ -302,6 +311,8 @@ K == "taskjson" {
 }
 END {
   cfnEnd()
+  # OPS-S11 — a reference to a parameter of the same template whose own Default is literal false
+  for (j = 1; j <= NPEND; j++) if (PENDK[j] in PFALSE) fail("S11", "High", PENDAT[j], PENDW[j] "; its data is not encrypted at rest unless every deploy overrides it")
   NIAC = KN["cfn"] + KN["tf"]
   CHK["S1"] += KN["cfn"] + KN["tf"] + KN["tfvars"] + KN["docker"] + KN["compose"] + KN["taskjson"]
   # OPS-S4 — Terraform state

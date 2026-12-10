@@ -96,7 +96,7 @@ if [ -z "$NOGIT" ]; then
   git -c core.quotePath=false log --format='@%cs' --name-only --relative -- . 2>/dev/null | awk '/^@/ { d = substr($0, 2); next } NF && !($0 in s) { s[$0] = 1; print $0 "\t" d }' > "$T/dates" || true
   if [ -s "$T/set" ]; then
     MARKFILES=(); while IFS= read -r f; do MARKFILES+=("$f"); done < "$T/set"
-    awk -f "$LIB/md-common.awk" -f "$LIB/doc-marks.awk" "${MARKFILES[@]}" | head -200 > "$T/marklines" || true
+    awk -f "$LIB/md-common.awk" -f "$LIB/doc-marks.awk" "${MARKFILES[@]}" | awk 'NR <= 200' > "$T/marklines" || true
     while IFS="$(printf '\t')" read -r f n; do
       t=$(git blame -L "$n,$n" --porcelain -- "$f" 2>/dev/null | awk '/^committer-time /{ print $2; exit }' || true)
       if [ -n "$t" ]; then d=$(awk -v t="$t" 'BEGIN { z = int(t / 86400) + 719468; era = int(z / 146097); doe = z - era * 146097
@@ -110,7 +110,7 @@ if [ -z "$NOGIT" ]; then
 else
   if [ -s "$T/set" ]; then
     MARKFILES=(); while IFS= read -r f; do MARKFILES+=("$f"); done < "$T/set"
-    awk -f "$LIB/md-common.awk" -f "$LIB/doc-marks.awk" "${MARKFILES[@]}" | head -200 | awk -F'\t' '{ print $1 "\t" $2 "\t" }' > "$T/marks" || true
+    awk -f "$LIB/md-common.awk" -f "$LIB/doc-marks.awk" "${MARKFILES[@]}" | awk -F'\t' 'NR <= 200 { print $1 "\t" $2 "\t" }' > "$T/marks" || true
   fi
 fi
 

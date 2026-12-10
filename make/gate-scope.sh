@@ -3,7 +3,9 @@
 #
 # CI runs this on every pull request, and make gate-changed runs it locally: it
 # reads the paths the change touches and prints what to run for it. The cheap
-# checks always run, on both platforms: make qa, make test-skills and the plugin
+# checks always run, on both platforms: make qa, make test-skills, the anchors of
+# every negative control (make test-mutants ANCHORS=1, seconds: an edit that changes
+# nothing on one platform's sed is found before any control runs) and the plugin
 # gate (make test-plugins). The scope decides the slow parts:
 #   t11           the plugins whose behavior tests T11 runs: all, none or a list
 #   t13_selftest  1 when T13.0, the ownership checker's fixture tests, runs
@@ -227,7 +229,7 @@ if [ "$EXPLAIN" = 1 ]; then
     else echo "gate-scope: $(wc -l < "$W/paths" | tr -d ' ') changed path(s), from $FROM"; fi
     [ ! -s "$W/why" ] || sort -s -k1,1 "$W/why"
     echo "runs:"
-    echo "  always         make qa, make test-skills, make test-plugins"
+    echo "  always         make qa, make test-skills, make test-mutants ANCHORS=1, make test-plugins"
     echo "  T11            $t11"
     echo "  T13.0          $([ "$T13" = 1 ] && echo yes || echo no)"
     echo "  harness tests  $([ -n "$HARN" ] && echo ${HARN} || echo none)"
@@ -248,6 +250,7 @@ step() {  # NAME COMMAND... — run one step, record its result
 }
 step "make qa" make -C "$ROOT" --no-print-directory qa
 step "make test-skills" make -C "$ROOT" --no-print-directory test-skills
+step "make test-mutants ANCHORS=1" env ASCENT_MUTANT_GROUP= ASCENT_MUTANT_IDS= bash "$ROOT/make/test-mutants.sh" --anchors
 step "make test-plugins (T11: $t11, T13.0: $T13)" env ASCENT_T11_ONLY="$t11_only" ASCENT_T13_SELFTEST="$T13" bash "$ROOT/make/test-plugins.sh"
 for h in $HARN; do step "$h" bash "$ROOT/tests/meta/$h.sh"; done
 for g in $GROUPS_ALL; do

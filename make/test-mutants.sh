@@ -21,7 +21,15 @@
 # runs the controls whose files a change touches this way, ADR-023); an id the
 # group does not have is an error. --list prints the controls the run would
 # launch, one line each, without running them: group, id, label, kind, file, T11
-# scope and the T13.0 and T14 switches, tab-separated (make/gate-scope.sh reads it).
+# scope, the T13.0 and T14 switches, and the plugin of the control's ADAPTS checker
+# (or -), tab-separated (make/gate-scope.sh reads it). --anchors (make test-mutants
+# ANCHORS=1) applies every control's edit of the run to a copy of its file and fails
+# on each one that changes nothing, without running any gate: seconds, not hours.
+#
+# ADAPTS=<plugin>/<checker> written before a control's plugin_case, on the same line,
+# narrows that control's fast-mode test-adapters run to one checker of the adapter table
+# (ADR-035). On a line of its own, naming no checker, or set in the environment, it
+# stops the run before any control.
 #
 # ASCENT_MUTANT_MODE=full runs every control on the whole gate, as before v0.4.10;
 # ASCENT_MUTANT_JOBS=<n> sets how many controls run at once (default: the number
@@ -96,20 +104,33 @@ if [ -n "${ADAPTS:-}" ]; then
   echo "test-mutants: ADAPTS is set in the environment; only a control's own line may set it" >&2; exit 2
 fi
 ADAPT_TABLE=plugins/ascent-governance/scripts/lib/adapters.tsv
+if [ ! -r "$REPO_ROOT/$ADAPT_TABLE" ]; then
+  echo "test-mutants: the adapter table $ADAPT_TABLE is missing or unreadable" >&2; exit 2
+fi
+# An ADAPTS= must prefix the plugin_case of one control: on a line of its own, the shell
+# would keep it for every control after it.
 BADADAPT=$(awk 'FNR == NR { split($0, f, "\t"); if (f[1] != "" && f[1] !~ /^#/) C[f[1]] = 1; next }
   /^[ \t]*([A-Z0-9_]+=[^ \t]*[ \t]+)*ADAPTS=/ {
     for (i = 1; i <= NF; i++) if ($i ~ /^ADAPTS=/) { v = substr($i, 8); break }
+    for (j = i + 1; j <= NF && $j ~ /^[A-Z0-9_]+=/; j++) ;
+    if ($j != "plugin_case") { print "@alone " FNR; exit }
     if (v in C) next
     id = "line " FNR; for (; i <= NF; i++) if ($i ~ /^P[0-9]+-/) { id = $i; break }
     print v " " id; exit }' "$REPO_ROOT/$ADAPT_TABLE" "$0" 2>/dev/null) || BADADAPT="(unread) the table"
-if [ -n "$BADADAPT" ]; then
-  echo "test-mutants: ADAPTS=${BADADAPT%% *} on ${BADADAPT#* } is no checker in $ADAPT_TABLE" >&2; exit 2
-fi
+case "$BADADAPT" in
+  "@alone "*) echo "test-mutants: ADAPTS= on line ${BADADAPT#@alone } stands alone; it must prefix the plugin_case of one control" >&2; exit 2 ;;
+  ?*) echo "test-mutants: ADAPTS=${BADADAPT%% *} on ${BADADAPT#* } is no checker in $ADAPT_TABLE" >&2; exit 2 ;;
+esac
 if [ "${1:-}" = --groups-json ]; then
   printf '%s\n' "$GROUPS_ALL" | awk '{ s = "["; for (i = 1; i <= NF; i++) s = s (i > 1 ? "," : "") "\"" $i "\""; print s "]" }'
   exit 0
 fi
 LIST=0; [ "${1:-}" = --list ] && LIST=1
+# --anchors (make test-mutants ANCHORS=1) applies every control's edit to a copy of its one
+# file, with the sed of the platform it runs on, and reports each edit that changes nothing;
+# no gate runs, so it takes seconds. A stale or platform-dependent anchor is found before
+# the run, not after it (v0.4.32). It walks the controls as --list does.
+ANCHORS=0; [ "${1:-}" = --anchors ] && { ANCHORS=1; LIST=1; }
 BASELINES=0; [ "${1:-}" = --baselines ] && BASELINES=1   # print the baselines the run would launch, and stop
 GROUP="${ASCENT_MUTANT_GROUP:-all}"
 case " all $GROUPS_ALL " in *" $GROUP "*) ;; *) echo "test-mutants: unknown group '$GROUP' (groups: all $GROUPS_ALL)" >&2; exit 2 ;; esac
@@ -145,10 +166,33 @@ selected() { [ -z "$IDS" ] || case " $IDS " in *" $1 "*) true ;; *) false ;; esa
 # the control when that plugin changes (ADR-035)
 listed() {
   [ "$LIST" = 1 ] || return 1
+  if [ "$ANCHORS" = 1 ]; then anchor_check "$@"; return 0; fi
   local adapts=${ADAPTS:--}
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$CUR_GROUP" "$2" "$3" "$1" "$4" "${T11_ONLY:-all}" "${T13_SELFTEST:-0}" "${T14_SELFTEST:-0}" "${adapts%%/*}"
 }
 killed=0; survived=0; missed=0; copyfail=0; total=0
+# anchor_check KIND ID LABEL FILE [SED [WANT]] — --anchors: does the edit change FILE (under
+# ANC_ROOT, the repository unless set)? WANT "ANCHOR MISS" expects it not to. A sed the
+# platform cannot read changes nothing, so it is a miss.
+ANC_N=0; ANC_MISS=0
+anchor_check() {
+  local f="${ANC_ROOT:-$REPO_ROOT}/$4" got=ok
+  ANC_N=$((ANC_N + 1))
+  if [ ! -e "$f" ]; then got=gone
+  elif [ "$1" != rm ]; then
+    cp "$f" "$WORK/anc"
+    sed -i.mut-bak -e "$5" "$WORK/anc" 2>/dev/null; rm -f "$WORK/anc.mut-bak"
+    if cmp -s "$f" "$WORK/anc"; then got=miss; fi
+  fi
+  if [ "${6:-}" = "ANCHOR MISS" ]; then if [ "$got" = ok ]; then got=hit; else got=ok; fi; fi
+  case "$got" in
+    ok) return 0 ;;
+    gone) printf "  ANCHOR MISS  %-28s %s not found\n" "$2" "$4" ;;
+    miss) printf "  ANCHOR MISS  %-28s sed changed nothing in %s\n" "$2" "$4" ;;
+    hit) printf "  ANCHOR MISS  %-28s expected to change nothing, but changed %s\n" "$2" "$4" ;;
+  esac
+  ANC_MISS=$((ANC_MISS + 1))
+}
 # Every finished control adds a line, seconds<TAB>status<TAB>id, to $WORK/done
 # (core rows to $WORK/done-core, untimed): the progress bar and the summary read them.
 T0=$SECONDS
@@ -156,6 +200,14 @@ T0=$SECONDS
 note_core() { printf -- '-\t%s\t%s\n' "$1" "$2" >> "$WORK/done-core"; }  # STATUS ID
 clock() { printf '%d:%02d' $(($1 / 60)) $(($1 % 60)); }  # SECONDS -> m:ss
 
+# --anchors: the core controls, against the rendered template
+if [ "$ANCHORS" = 1 ] && in_group && [ -z "$IDS" ]; then
+  bash "$REPO_ROOT/make/render-template.sh" "$WORK/base" >/dev/null
+  while IFS="$(printf '\t')" read -r id file expr _; do
+    case "$id" in ''|\#*) continue ;; esac
+    ANC_ROOT="$WORK/base" anchor_check edit "$id" core "$file" "$expr"
+  done < "$MUTANTS"
+fi
 if in_group && [ "$LIST" = 0 ] && [ "$BASELINES" = 0 ] && [ -z "$IDS" ]; then
 
 bash "$REPO_ROOT/make/render-template.sh" "$WORK/base" >/dev/null
@@ -580,7 +632,7 @@ plugin_verdict() {  # ID EXPECT-LABEL COPY EDITED-PATH — run the gate and clas
 plugin_case() {  # ID EXPECT-LABEL FILE(relative to repo) SED-EXPRESSION [rebuild]
   in_group && selected "$1" || return 0
   t11_scope "$3"
-  listed edit "$1" "$2" "$3" || launch control_run edit "$@"
+  listed edit "$1" "$2" "$3" "$4" || launch control_run edit "$@"
 }
 plugin_case_rm() {  # ID EXPECT-LABEL PATH(relative to repo) — the control deletes PATH
   in_group && selected "$1" || return 0
@@ -672,7 +724,7 @@ plugin_case P288-scan-eosl-ignored T11 "$NVA" 's/if (jseg(p, 3) == "EOSL" \&\& v
 plugin_case P289-dep-table-drift T5 plugins/ascent-security/agents/security-auditor.md 's/^| A licence the contract denies (SEC-D6) | High |$/| A licence the contract denies (SEC-D6) | Medium |/'
 plugin_case P290-agent-cites-missing-dep-step T9 plugins/ascent-security/agents/security-auditor.md 's/(SEC-D7–D9, dependency-check Step 3)/(SEC-D7–D9, dependency-check Step 7)/'
 plugin_case P291-dep-skill-wide-tools T4b "$DCK" 's/^allowed-tools: Read, Grep, Glob, Bash(git ls-files:\*), Bash(git log:\*)$/allowed-tools: Read, Grep, Glob, Bash/'
-plugin_case P292-dep-skill-version-drift T3 "$DCK" 's/^version: 0\.6\.1$/version: 0.4.9/'
+plugin_case P292-dep-skill-version-drift T3 "$DCK" 's/^version: [0-9][0-9.]*$/version: 0.0.0/'
 plugin_case P293-dep-skill-changed-no-bump T10 "$DCK" '$a\
 A line added without bumping the plugin version.'
 plugin_case P294-scan-test-emptied T11 tests/plugins/ascent-security/test-run-vuln-scan.sh '1,$d'
@@ -850,6 +902,7 @@ plugin_case P2252-run-redirect-http-port-ignored T11 "$RLC" 's/reqat "http:\/\/\
 plugin_case P2253-run-http-port-unchecked T11 "$RLC" 's/\*\[!0-9\]\*|0\*) bad "--http-port/nothing) bad "--http-port/'
 plugin_case P2254-run-login-flag-refused T11 "$RLC" 's/write|ai|login) ;;/write|ai) ;;/'
 plugin_case P2255-run-location-recorded T11 "$RLC" 's/row https-redirect GET \/ "\$ST" "\$d"/row https-redirect GET \/ "$ST" "$d;$(grep -i "^location" "$WORK\/hdr" | tr -d "\\r\\t")"/'
+plugin_case P2299-run-303-not-a-redirect T11 "$RLC" 's/301|302|303|307|308)/301|302|307|308)/'
 mutant_group ascent-security-threat
 CTA="$SDEP/lib/check-threat-model.awk"
 CTS="$SDEP/check-threat-model.sh"
@@ -879,7 +932,7 @@ plugin_case P991-tm-outside-paths-found T11 "$CTS" 's/case "\$p" in \/\*|\*\.\.\
 plugin_case P992-live-table-drift T5 "$AGENT" 's/^| An open threat (SEC-T3) | Medium |$/| An open threat (SEC-T3) | Low |/'
 plugin_case P993-agent-cites-missing-live-step T9 "$AGENT" 's/(security-test Step 4)/(security-test Step 8)/'
 plugin_case P994-live-skill-wide-tools T4b "$STK" 's/^allowed-tools: Read, Grep, Glob, Bash(git ls-files:\*), Bash(git log:\*)$/allowed-tools: Read, Grep, Glob, Bash/'
-plugin_case P995-threat-skill-version-drift T3 "$TMK" 's/^version: 0\.6\.1$/version: 0.4.9/'
+plugin_case P995-threat-skill-version-drift T3 "$TMK" 's/^version: [0-9][0-9.]*$/version: 0.0.0/'
 plugin_case P2257-threat-upload-type-prompt-gone T11 "$TMK" 's/ Uploads: is there a size cap and a type allow-list checked on the server, from the content and not the file name alone?//'
 plugin_case P2258-threat-upload-origin-prompt-gone T11 "$TMK" 's/ Uploads: are they served from another origin, or with `Content-Disposition: attachment`, never as pages of this site?//'
 plugin_case P2259-threat-upload-cap-prompt-gone T11 "$TMK" 's/ Uploads: is there a cap on size and on count, per user and in total?//'
@@ -892,8 +945,8 @@ plugin_case P999-live-image-unpinned T11 "$STK" 's/zap-stable:2\.17\.0 zap-basel
 mutant_group ascent-security-env
 CEV=plugins/ascent-security/scripts/check-env.sh
 plugin_case P1296-env-e1-tracked-ok T11 "$CEV" 's/n=\$((n + 1)); fail SEC-E1 High "\$f"/: SEC-E1 High "$f"/'
-plugin_case P1297-env-e1-root-only T11 "$CEV" 's/  done < <(git ls-files -z -- \. 2>\/dev\/null)/  done < <(git ls-files -z -- .env 2>\/dev\/null)/'
-plugin_case P1298-env-e1-staged-missed T11 "$CEV" 's/  done < <(git ls-files -z -- \. 2>\/dev\/null)/  done < <(git ls-tree -r -z --name-only HEAD -- . 2>\/dev\/null)/'
+plugin_case P1297-env-e1-root-only T11 "$CEV" 's/  git ls-files -z -- \. 2>\/dev\/null > "[$]T\/tracked"/  git ls-files -z -- .env 2>\/dev\/null > "$T\/tracked"/'
+plugin_case P1298-env-e1-staged-missed T11 "$CEV" 's/  git ls-files -z -- \. 2>\/dev\/null > "[$]T\/tracked"/  git ls-tree -r -z --name-only HEAD -- . 2>\/dev\/null > "$T\/tracked"/'
 plugin_case P1299-env-e1-not-high T11 "$CEV" 's/fail SEC-E1 High "\$f"/fail SEC-E1 Medium "$f"/'
 plugin_case P1300-env-example-flagged T11 "$CEV" 's/^  case "\$b" in \*\.example|\*\.sample|.*) return 1 ;; esac$/  :/'
 plugin_case P1301-env-any-dotenv-prefix T11 "$CEV" 's/^  case "\$b" in \.env|\.env\.\*) ;; \*) return 1 ;; esac$/  case "$b" in .env*) ;; *) return 1 ;; esac/'
@@ -1005,6 +1058,19 @@ plugin_case P883-hook-drops-legacy-contract T11 "$HOOK" '/find_up(".delivery-loo
 plugin_case P884-hook-reads-every-section T11 "$HOOK" 's/insec = (key == sec); cur = ""; continue/insec = 1; cur = ""; continue/'
 plugin_case P885-hook-section-never-ends T11 "$HOOK" 's/insec = (key == sec); cur = ""; continue/insec = insec || (key == sec); cur = ""; continue/'
 plugin_case P886-hook-message-names-no-file T11 "$HOOK" 's/ " in " label : ""/ : ""/'
+plugin_case P2310-hook-ask-never-raised T11 "$HOOK" 's/r = ask_rule(NB, k); if/r = ""; if/'
+plugin_case P2311-hook-ask-beats-block T11 "$HOOK" 's/if (r != "" \&\& ASKR == "") ASKR = r/if (r != "") { print "ASK\\t" r; exit 0 }/'
+plugin_case P2312-hook-runner-ask-missed T11 "$HOOK" 's/ro = runner_opts(w); RUNNER = w/ro = runner_opts(w)/'
+plugin_case P2313-hook-release-name-any-suffix T11 "$HOOK" 's/(\[-_:.\]\[^ \]\*)?[$]\/ }/.*$\/ }/'
+plugin_case P2314-hook-ask-json-unescaped T11 "$HOOK" '/esc=[$](printf/s/ | sed .*$/)/'
+plugin_case P2315-hook-runner-not-reset T11 "$HOOK" '/^  RUNNER = ""$/d'
+plugin_case P2341-hook-runner-npm-ask-missed T11 "$HOOK" 's/if (RUNNER != "" \&\& !has(" npm pnpm yarn bun ", b)) return/if (RUNNER != "") return/'
+plugin_case P2342-hook-pnpm-filter-short-read T11 "$HOOK" 's/ --dir -F --filter --cwd / --dir --filter --cwd /'
+plugin_case P2343-hook-cwd-value-read T11 "$HOOK" 's/ --filter --cwd --registry / --filter --registry /'
+plugin_case P2344-hook-yarn-workspace-kept T11 "$HOOK" 's/if (b == "yarn" \&\& POS\[1\] == "workspace") n = 2/if (0) n = 2/'
+plugin_case P2345-hook-yarn-foreach-kept T11 "$HOOK" 's/else if (b == "yarn" \&\& POS\[1\] == "workspaces" \&\& POS\[2\] == "foreach") n = 2/else if (0) n = 2/'
+plugin_case P2346-hook-foreach-option-values-read T11 "$HOOK" 's/ --registry --include --exclude --from -j --jobs / --registry /'
+plugin_case P2347-hook-publish-plain-positionals T11 "$HOOK" 's/    npm_positionals(b, k, " --tag --otp --access ")/    positionals(k, " -w --workspace --prefix -C --dir --filter --registry --tag --otp --access ")/'
 ACC="$DEL/scripts/check-acceptance.sh"
 plugin_case P887-accept-evidence-unchecked T11 "$ACC" 's/^    else if (bad != "") fail("A1"/    else if (0) fail("A1"/'
 plugin_case P888-accept-line-unchecked T11 "$ACC" 's/if (n < b) { WHY = /if (0) { WHY = /'
@@ -1436,10 +1502,14 @@ plugin_case P2217-iac-s11-s3-included T11 "$OPI" 's/EKEY\["aws_ebs_volume"\] = /
 plugin_case P2218-iac-s11-dynamodb-included T11 "$OPI" 's/EKEY\["aws_ebs_volume"\] = /EKEY["aws_dynamodb_table"] = EKEY["aws_ebs_volume"] = /'
 plugin_case P2219-iac-s11-not-printed T11 "$OPI" 's/for (j = 1; j <= 11; j++) {/for (j = 1; j <= 10; j++) {/'
 plugin_case P2220-iac-s11-ebs-default-unnamed T11 "$OPI" 's/ (unless EBS encryption by default is on for the account, which the IaC does not show)//'
-plugin_case P2221-iac-s11-cfn-key-reset-dropped T11 "$OPI" 's/noecho = 0; cEnc = -1; cInh = 0; rtype/noecho = 0; cInh = 0; rtype/'
+plugin_case P2221-iac-s11-cfn-key-reset-dropped T11 "$OPI" 's/noecho = 0; cEnc = -1; cInh = 0;/noecho = 0; cInh = 0;/'
 plugin_case P2267-iac-s11-cfn-member-rated T11 "$OPI" 's/if (cEnc != 1 \&\& !cInh) fail(/if (cEnc != 1) fail(/'
 plugin_case P2268-iac-s11-tf-replica-rated T11 "$OPI" 's/if (tfEnc != 1 \&\& !tfInh) fail(/if (tfEnc != 1) fail(/'
 plugin_case P2269-iac-s11-cfn-false-case-sensitive T11 "$OPI" 's/cEnc = (tolower(YV) ~ /cEnc = (YV ~ /'
+plugin_case P2300-iac-s11-false-default-ignored T11 "$OPI" 's/if (YK == "Default" \&\& tolower(YV)/if (0 \&\& tolower(YV)/'
+plugin_case P2301-iac-s11-ref-next-line-missed T11 "$OPI" 's/if (YV == "") cRefNext = 1/if (0) cRefNext = 1/'
+plugin_case P2302-iac-s11-every-ref-failed T11 "$OPI" 's/if (PENDK\[j\] in PFALSE) fail/if (1) fail/'
+plugin_case P2303-iac-s11-flow-ref-missed T11 "$OPI" 's#|| YV ~ /^\\{ #|| 0 \&\& YV ~ /^\\{ #'
 plugin_case P162-blueprint-latest-image T11 "$OPB/compose.yml" 's/nginx:1.27.2-alpine/nginx:latest/'
 plugin_case P163-blueprint-echoes-token T11 "$OPB/ops-script-template.sh" 's/read -rs -p "Registry token/read -r -p "Registry token/'
 plugin_case P164-blueprint-rotation-dropped T11 "$OPB/secure-parameters.yaml" '/^  DatabaseSecretRotation:$/,/^$/d'
@@ -1864,7 +1934,7 @@ plugin_case P2272-adrs-head-back T11 "$CAS" 's/| awk '\''NR == 1'\'')/| head -1)
 plugin_case P1053-dec-table-drift T5 "$DRV" 's/(DEC-S5) | Medium |$/(DEC-S5) | Low |/'
 plugin_case P1054-dec-agent-cites-missing-step T9 "$DRV" 's/(adr-check Step 2, by reading)/(adr-check Step 9, by reading)/'
 plugin_case P1055-adr-write-wide-tools T4b "$ADW" 's/^allowed-tools: Read, Grep, Glob, Bash(git ls-files:\*), Bash(git log:\*)$/allowed-tools: Read, Grep, Glob, Write/'
-plugin_case P1056-adr-skill-version-drift T3 "$ADK" 's/^version: 0\.1\.3$/version: 0.1.2/'
+plugin_case P1056-adr-skill-version-drift T3 "$ADK" 's/^version: [0-9][0-9.]*$/version: 0.0.0/'
 plugin_case P1057-adr-skill-unregistered T13.3 docs/framework/OWNERSHIP.md '/^| `ascent-adr` | skill | `decision-drift` |$/d'
 plugin_case P1058-dec-family-unregistered T13.10 docs/framework/OWNERSHIP.md '/^| `DEC-C` | /d'
 plugin_case P1059-dec-rule-severity-drift T11 "$ADRP/references/decision-rules.md" 's/^| DEC-S7 | Low |/| DEC-S7 | Medium |/'
@@ -1888,6 +1958,7 @@ plugin_case P1220-adr-root-folder-unfound T11 "$ADS" 's/ s|^\[^\/\]\*\$|\.|;//'
 plugin_case P1221-adr-folder-space-cut T11 "$ADS" 's/{ sub(\/^ \*\[0-9\]+ \/, ""); print }/{ print $2 }/'
 plugin_case P1222-drift-first-existing-folder T11 "$CDD" 's/^\. "\$LIB\/adr-dir\.sh"; adr_dir$/. "$LIB\/adr-dir.sh"; DIR=${DIR:-docs\/adr}/'
 plugin_case P1223-drift-shared-folder-excluded T11 "$CDD" 's/^if \[ "\$SHARED" = 1 \]; then XD=/if false; then XD=/'
+plugin_case P2304-drift-status-pipe T11 "$CDD" 's/^status_of() { awk /status_of() { printf "%s\\n" "$STAT" | awk /'
 plugin_case_rm P1066-adr-tests-removed T11 tests/plugins/ascent-adr
 # the missing-plugin sentence and the generated copies of the registry (ADR-028)
 plugin_case P1582-next-sentence-missing-adr T11 plugins/ascent-adr/skills/adr-check/SKILL.md '/^Also name any plugin in `references\/plugin-signals\.md`/d'
@@ -1933,7 +2004,7 @@ plugin_case P1096-ses-bad-age-ok T11 "$CSS" 's/\*\[!0-9\]\*) bad "--max-age/x) b
 plugin_case P1097-ses-bad-since-ok T11 "$CSS" 's/\*\[!0-9a-f\]\*) bad "--since must be a commit id"/x) bad "--since must be a commit id"/'
 plugin_case P1098-ses-table-drift T11 "$SRS" 's/(SES-S4) | Medium |$/(SES-S4) | Low |/'
 plugin_case P1099-ses-skill-wide-tools T4b "$SCP" 's/^allowed-tools: Read, Grep, Glob, Bash(git ls-files:\*), Bash(git log:\*)$/allowed-tools: Read, Grep, Glob, Write, Edit/'
-plugin_case P1100-ses-skill-version-drift T3 "$SHO" 's/^version: 0\.1\.0$/version: 0.0.9/'
+plugin_case P1100-ses-skill-version-drift T3 "$SHO" 's/^version: [0-9][0-9.]*$/version: 0.0.0/'
 plugin_case P1101-ses-skill-unregistered T13.3 docs/framework/OWNERSHIP.md '/^| `ascent-session` | skill | `handoff` |$/d'
 plugin_case P1102-ses-family-unregistered T13.10 docs/framework/OWNERSHIP.md '/^| `SES-S` | /d'
 plugin_case P1103-ses-rule-severity-drift T11 "$SESP/references/session-rules.md" 's/^| SES-S5 | Low |/| SES-S5 | Medium |/'
@@ -2028,7 +2099,7 @@ plugin_case P1176-make-doc-stub-unwired T11 make/docs.mk 's|plugins/ascent-docs/
 plugin_case P1177-doc-table-drift T5 "$DRA" 's/(DOC-R4) | Low |$/(DOC-R4) | Medium |/'
 plugin_case P1178-doc-agent-cites-missing-step T9 "$DRA" 's/(doc-drift Step 1, by reading)/(doc-drift Step 7, by reading)/'
 plugin_case P1179-doc-skill-wide-tools T4b "$DSK" 's/^allowed-tools: Read, Grep, Glob, Bash(git ls-files:\*), Bash(git log:\*)$/allowed-tools: Read, Grep, Glob, Bash/'
-plugin_case P1180-doc-skill-version-drift T3 "$ONB" 's/^version: 0\.1\.2$/version: 0.1.1/'
+plugin_case P1180-doc-skill-version-drift T3 "$ONB" 's/^version: [0-9][0-9.]*$/version: 0.0.0/'
 plugin_case P1181-doc-agent-unregistered T13.3 docs/framework/OWNERSHIP.md '/^| `ascent-docs` | agent | `docs-reviewer` |$/d'
 plugin_case P1182-doc-family-unregistered T13.10 docs/framework/OWNERSHIP.md '/^| `DOC-R` | /d'
 plugin_case P1183-doc-rule-severity-drift T11 "$DOCP/references/docs-rules.md" 's/^| DOC-L1 | Medium |/| DOC-L1 | Low |/'
@@ -2562,6 +2633,7 @@ plugin_case P1735-gov-a-reference-row-dropped T11 "$GRU" '/^| GOV-A4 | Medium |/
 plugin_case P1736-gov-a-table-row-dropped T11 "$GLS" '/(GOV-A5) | High |$/d'
 plugin_case P1737-gov-a-agent-table-drift T11 "$GAG" 's/(GOV-A4) | Medium |$/(GOV-A4) | Low |/'
 plugin_case P1738-gov-a-header-severity-drift T11 "$GCS" 's/^#   GOV-A4  Medium/#   GOV-A4  Low   /'
+plugin_case P2305-gate-procsub-in-plugin-script T11 "$GCS" 's/done <<< "[$](clist "governance\.floors\.[$]e\.checks")"/done < <(clist "governance.floors.$e.checks")/'
 plugin_case P1739-gov-a-template-key-dropped T11 "$GOVP/references/contract-template.yml" '/^  ai_tier_dir: /d'
 plugin_case P1740-gov-a-skill-fills-the-signer T11 "$GLS" 's/Leave `decided_by` and `decided_on` empty: a person decides the tier, may raise it, and fills them in\./Fill in `decided_by` with the operator./'
 plugin_case P1741-gov-a-skill-writes-without-approval T11 "$GLS" 's/ Show the draft first and write it only after the operator approves\./ Write it./'
@@ -2679,6 +2751,7 @@ plugin_case P2155-ai-detect-manifest-orphaned T11 "$AID" 's/if (b == "pyproject.
 plugin_case P2156-ai-detect-single-app-shared T11 "$AID" 's/if (n == 1) return who/if (n >= 1) return "*"/'
 plugin_case P2157-ai-detect-dirs-orphaned T11 "$AID" 's/if (sig == "prompts-dir" || sig == "evals-dir") return 1/if (0) return 1/'
 plugin_case P2158-ai-detect-test-files-orphaned T11 "$AID" 's/return (b ~ \/^test_/return (0 \&\& b ~ \/^test_/'
+plugin_case P2306-gate-head-in-plugin-script T11 "$AID" 's/-print -quit)"/-print | head -1)"/'
 
 mutant_group ascent-ai-design
 # ascent-ai: check-ai-design.sh, the declarations against the code (ADR-031)
@@ -2965,7 +3038,7 @@ plugin_case P2088-hook-no-mcp-matcher T11 "$DEL3/hooks/hooks.json" 's/"matcher":
 plugin_case P2089-hook-mcp-runs-other-script T11 "$DEL3/hooks/hooks.json" '/"matcher": "mcp__/,$s|hooks/operator-boundary.sh|hooks/other.sh|'
 plugin_case P2090-skill-paid-compute-dropped T11 "$DEL3/skills/delivery-loop/SKILL.md" '/^- \*\*Claude NEVER starts paid compute\*\*/d'
 plugin_case P2091-skill-mcp-writes-dropped T11 "$DEL3/skills/delivery-loop/SKILL.md" '/^- \*\*Claude NEVER writes to GitHub through an MCP tool\*\*/d'
-plugin_case P2092-hook-paid-rule-unused T11 "$HOOK3" 's/^  return paid_rule(NB, k)$/  return ""/'
+plugin_case P2092-hook-paid-rule-unused T11 "$HOOK3" 's/^  r = paid_rule(NB, k); if (r != "") return r$/  r = ""/'
 plugin_case P2093-hook-sagemaker-training-allowed T11 "$HOOK3" 's/" create-training-job create-hyper-parameter-tuning-job /" create-hyper-parameter-tuning-job /'
 plugin_case P2094-hook-sagemaker-endpoint-allowed T11 "$HOOK3" 's/ create-transform-job create-endpoint ", POS\[2\])) return paid/ create-transform-job ", POS[2])) return paid/'
 plugin_case P2095-hook-bedrock-allowed T11 "$HOOK3" 's/if (POS\[1\] == "bedrock" \&\&/if (POS[1] == "bedrockx" \&\&/'
@@ -3059,15 +3132,15 @@ plugin_case P225-lens-dropped-in-skill T13.8 "$DLS/SKILL.md" '/^| Architecture a
 plugin_case P226-lens-order-in-reference T13.8 "$DLS/references/review-lenses.md" 's/`ascent-ux:ux-reviewer`, `design:accessibility-review`/`design:accessibility-review`, `ascent-ux:ux-reviewer`/'
 plugin_case P227-lens-dropped-in-readme T13.8 plugins/ascent-delivery/README.md '/^| UX and navigation | /d'
 plugin_case P228-lens-provider-unregistered T13.8 "$OWN" 's/^| `ascent-architecture` | agent | `architecture-reviewer` |$/| `ascent-architecture` | agent | `architecture-critic` |/'
-plugin_case P229-readme-version-stale T13.9 README.md 's#^| \[`ascent-ops`\](plugins/ascent-ops/README.md) | 0.4.0 |#| [`ascent-ops`](plugins/ascent-ops/README.md) | 0.3.2 |#'
+plugin_case P229-readme-version-stale T13.9 README.md 's#^\(| \[`ascent-ops`\](plugins/ascent-ops/README.md) | \)[0-9][0-9.]* |#\10.0.0 |#'
 plugin_case P230-pillars-unknown-plugin T13.9 docs/framework/PILLARS.md 's/^\(| Change safety | `ascent-ops` (`runbook-check`)\); `ascent-delivery` |/\1; `ascent-delivry` |/'
 plugin_case P231-pillars-unknown-component T13.9 docs/framework/PILLARS.md 's/| Change safety | `ascent-ops` (`runbook-check`)/| Change safety | `ascent-ops` (`runbook-checks`)/'
 plugin_case P232-rule-cell-unqualified T13.10 plugins/ascent-ops/references/secure-config-rules.md 's/^| OPS-S1 | High |/| S1 | High |/'
 plugin_case P233-script-header-unqualified T13.10 plugins/ascent-architecture/scripts/check-cfn-static-site.sh 's/^#   ARC-C8  High /#   C8  High /'
 plugin_case P234-prefix-unregistered T13.10 plugins/ascent-ux/references/contract-template.yml 's/^  direction: UX-D1 /  direction: UX-Q1 /'
-plugin_case P791-map-version-stale T13.11 docs/framework/CAPABILITY-MAP.md 's/^| `ascent-ops` | Plugin · 5 skills, 1 agent | 0.4.0 |/| `ascent-ops` | Plugin · 5 skills, 1 agent | 0.3.2 |/'
+plugin_case P791-map-version-stale T13.11 docs/framework/CAPABILITY-MAP.md 's/^\(| `ascent-ops` | Plugin · 5 skills, 1 agent | \)[0-9][0-9.]* |/\10.0.0 |/'
 plugin_case P792-map-skill-count-stale T13.11 docs/framework/CAPABILITY-MAP.md 's/^| `ascent-ux` | Plugin · 5 skills, 1 agent |/| `ascent-ux` | Plugin · 4 skills, 1 agent |/'
-plugin_case P793-map-heading-stale T13.11 docs/framework/CAPABILITY-MAP.md 's/^### `ascent-quality` 0.2.2 ·/### `ascent-quality` 0.2.1 ·/'
+plugin_case P793-map-heading-stale T13.11 docs/framework/CAPABILITY-MAP.md 's/^### `ascent-quality` [0-9][0-9.]* ·/### `ascent-quality` 0.0.0 ·/'
 plugin_case P794-map-parent-version-stale T13.11 docs/framework/CAPABILITY-MAP.md 's/ 28 embedded skills | [0-9.]* |/ 28 embedded skills | 0.0.1 |/'
 plugin_case P795-readme-controls-stale T13.11 README.md 's/, [0-9][0-9,]* negative controls,/, 1 negative controls,/'
 plugin_case P796-map-adrs-stale T13.11 docs/framework/CAPABILITY-MAP.md 's/\*\*[0-9]*\*\*<br>decision records/**1**<br>decision records/'
@@ -3080,6 +3153,16 @@ plugin_case P806-banner-description-stale T13.11 docs/assets/ascent-banner-light
 plugin_case P807-banner-quality-dropped T13.11 docs/assets/ascent-banner-dark.svg 's/ · docs · governance · ai</ · docs · governance</'
 plugin_case P808-banner-figures-line-removed T13.11 docs/assets/ascent-banner-light.svg '/>[0-9]* plugins · /d'
 plugin_case_rm P809-banner-removed T13.11 docs/assets/ascent-banner-dark.svg
+plugin_case P2318-readme-now-stale T13.12 README.md 's/^| \*\*Now\*\* | v[0-9][0-9.]*:/| **Now** | v0.0.0:/'
+plugin_case P2319-readme-now-backtick T13.12 README.md 's/^\(| \*\*Now\*\* | v[0-9][0-9.]*: \)/\1`hook` /'
+plugin_case P2320-readme-next-rule-id T13.12 README.md 's/^\(| \*\*Next\*\* | \)/\1OPS-S11: /'
+plugin_case P2321-readme-later-adr T13.12 README.md 's/^\(| \*\*Later\*\* | \)/\1ADR-036: /'
+plugin_case P2322-readme-release-backtick T13.12 README.md 's/^\(| v[0-9][^|]* | [^|]* | \)/\1`hook` /'
+plugin_case P2323-readme-release-long T13.12 README.md 's/^\(| v[0-9][^|]* | [^|]* | \)\(.*\) |$/\1\2 \2 |/'
+plugin_case P2324-readme-plugin-cell-backtick T13.12 README.md 's#^\(| \[`ascent-ops`\][^|]*|[^|]*|[^|]*|[^|]*| \)#\1`ops` #'
+plugin_case P2325-readme-whats-new-stale T13.12 README.md 's/^> \*\*New in v[0-9][0-9.]*:\*\*/> **New in v0.0.0:**/'
+plugin_case P2326-changelog-in-short-dropped T13.12 CHANGELOG.md '/^\*\*In short:\*\* /d'
+plugin_case P2354-changelog-in-short-backtick T13.12 CHANGELOG.md 's/^\(\*\*In short:\*\* \)/\1`hook` /'
 plugin_case P235-checker-stops-early T13 "$CHKO" 's/^# T13.6 — cross-plugin markers$/exit 0/'
 # the missing-plugin sentence and the generated copies of the registry (ADR-028)
 plugin_case P1598-registry-source-not-rebuilt T1 docs/framework/OWNERSHIP.md 's/^| any repository with git | /| any repository under git | /'
@@ -3098,6 +3181,26 @@ T13_SELFTEST=1 plugin_case P803-checker-ignores-skill-version T13.0 "$CHKO" 's/\
 T13_SELFTEST=1 plugin_case P810-checker-ignores-banner-plugins T13.0 "$CHKO" 's/\$(comm -23 "\$W\/t11-plugins" "\$W\/t11-line")/$(true)/'
 T13_SELFTEST=1 plugin_case P811-checker-ignores-banner-figures T13.0 "$CHKO" 's/\[ "\$got" = "\$want" \] || echo "\$doc says/true || echo "$doc says/'
 T13_SELFTEST=1 plugin_case P812-checker-ignores-figures-line T13.0 "$CHKO" 's/|| echo "\$doc has no figures line"/|| true/'
+T13_SELFTEST=1 plugin_case P2327-checker-ignores-length T13.0 "$CHKO" 's/if (length(t) > 250) print/if (0) print/'
+T13_SELFTEST=1 plugin_case P2328-checker-ignores-backticks T13.0 "$CHKO" 's/if (index(c, "`")) print/if (0) print/'
+T13_SELFTEST=1 plugin_case P2329-checker-ignores-rule-ids T13.0 "$CHKO" 's/) print where ": a rule id/ \&\& 0) print where ": a rule id/'
+T13_SELFTEST=1 plugin_case P2330-checker-ignores-adr T13.0 "$CHKO" 's/) print where ": an ADR number/ \&\& 0) print where ": an ADR number/'
+T13_SELFTEST=1 plugin_case P2331-checker-ignores-now-version T13.0 "$CHKO" 's/if (index([$]2, "v" fv ":") != 1) print/if (0) print/'
+T13_SELFTEST=1 plugin_case P2332-checker-ignores-now-missing T13.0 "$CHKO" 's/if (!now) print/if (0) print/'
+T13_SELFTEST=1 plugin_case P2333-checker-ignores-whats-new T13.0 "$CHKO" 's/if (v != fv) print/if (0) print/'
+T13_SELFTEST=1 plugin_case P2334-checker-ignores-whats-new-missing T13.0 "$CHKO" 's/if (!wn) print/if (0) print/'
+T13_SELFTEST=1 plugin_case P2335-checker-in-short-never-due T13.0 "$CHKO" 's/ok = !due(cur)/ok = 1/'
+T13_SELFTEST=1 plugin_case P2336-checker-in-short-sections-run-on T13.0 "$CHKO" 's/{ close_section(); cur = [$]2;/{ cur = $2;/'
+T13_SELFTEST=1 plugin_case P2337-checker-plugin-cells-skipped T13.0 "$CHKO" 's/plain("README " r " row", [$]5)/r = r/'
+T13_SELFTEST=1 plugin_case P2338-checker-plugin-ask-cell T13.0 "$CHKO" 's/plain("README " r " row", [$]5)/plain("README " r " row", $4)/'
+T13_SELFTEST=1 plugin_case P2339-checker-release-rows-skipped T13.0 "$CHKO" 's/plain("README " r " row", [$]3)/r = r/'
+T13_SELFTEST=1 plugin_case P2340-checker-changelog-missing-ok T13.0 "$CHKO" 's/echo "CHANGELOG.md not found" >> "[$]W\/t12"/true/'
+T13_SELFTEST=1 plugin_case P2348-checker-counts-bytes T13.0 "$CHKO" 's/t = c; gsub(.*/t = c/'
+T13_SELFTEST=1 plugin_case P2349-checker-no-release-rows-ok T13.0 "$CHKO" 's/if (!rel) print/if (0) print/'
+T13_SELFTEST=1 plugin_case P2350-checker-no-plugin-rows-ok T13.0 "$CHKO" 's/if (!plg) print/if (0) print/'
+T13_SELFTEST=1 plugin_case P2351-checker-in-short-anywhere T13.0 "$CHKO" 's/first \&\& NF { first = 0; if/NF { first = 0; if/'
+T13_SELFTEST=1 plugin_case P2352-checker-in-short-not-plain T13.0 "$CHKO" 's/plain("CHANGELOG " cur " In short", t)/t = t/'
+T13_SELFTEST=1 plugin_case P2353-checker-pre-release-skipped T13.0 "$CHKO" 's/(-\[0-9A-Za-z.-\]+)?//'
 T13_SELFTEST=1 plugin_case P832-checker-tests-shard-skips-cases T13.0 tests/meta/test-check-ownership.sh 's/if \[ \$(((NCASE - 1) % NSHARD)) -eq "\$SHARD" \]; then/if [ $(((NCASE - 1) % NSHARD)) -eq 99 ]; then/'
 T13_SELFTEST=1 plugin_case_rm P240-checker-tests-removed T13.0 tests/meta/test-check-ownership.sh
 T11_FORCE=""
@@ -3118,7 +3221,7 @@ GATEP=make/test-plugins.sh
 expect_case() {  # STATUS ID LABEL FILE SED — the harness must report STATUS for this control
   in_group && selected "$2" || return 0
   t11_scope "$4"
-  listed expect "$2" "$3" "$4" || launch expect_run "$@"
+  listed expect "$2" "$3" "$4" "$5" "$1" || launch expect_run "$@"
 }
 expect_run() {
   local want=$1 out line got; shift
@@ -3200,10 +3303,15 @@ T14_SELFTEST=1 plugin_case P1697-order-write-no-controls T14.G20 "$MORD" 's/\$3 
 T14_SELFTEST=1 plugin_case P2273-t11-fail-line-cut-short T14.G21 "$GATEP" 's/| cut -c1-400 |/| cut -c1-100 |/'
 T14_SELFTEST=1 plugin_case P2291-adapters-filter-ignored T14.G22 tests/plugins/ascent-governance/test-adapters.sh 's/^ONLY="\${ASCENT_ADAPTER_ONLY:-}"$/ONLY=""/'
 T14_SELFTEST=1 plugin_case P2292-adapts-passed-in-full-mode T14.G23 "$MUTH" 's/^  local only="" t11fast=0 first="" lead="" adapt="" t11=/  local only="" t11fast=0 first="" lead="" adapt=${ADAPTS:-} t11=/'
-T14_SELFTEST=1 plugin_case P2293-adapts-unknown-checker-run T14.G23 "$MUTH" 's/^if \[ -n "\$BADADAPT" \]; then$/if false; then/'
+T14_SELFTEST=1 plugin_case P2293-adapts-unknown-checker-run T14.G23 "$MUTH" 's/^  ?\*) echo "test-mutants: ADAPTS=.*$/  ?*) ;;/'
 T14_SELFTEST=1 plugin_case P2294-adapts-env-allowed T14.G23 "$MUTH" 's/^if \[ -n "\${ADAPTS:-}" \]; then$/if false; then/'
 T14_SELFTEST=1 plugin_case P2297-adapts-narrowed-baseline-skipped T14.G23 "$MUTH" 's/if (\$9 != "-" && \$9 != "") want\[\$2\] = 1; next }/if (0) want[$2] = 1; next }/'
 T14_SELFTEST=1 plugin_case P2298-adapter-only-outside-fast T14.G24 make/test-plugins.sh 's/^if \[ -n "\${ASCENT_ADAPTER_ONLY:-}" \] && \[ "\$FAST" != 1 \]; then$/if false; then/'
+T14_SELFTEST=1 plugin_case P2307-adapts-alone-accepted T14.G25 "$MUTH" 's/if (\$j != "plugin_case") { print "@alone "/if (0) { print "@alone "/'
+T14_SELFTEST=1 plugin_case P2308-adapter-table-missing-unnamed T14.G26 "$MUTH" 's/^if \[ ! -r "\$REPO_ROOT\/\$ADAPT_TABLE" \]; then$/if false; then/'
+T14_SELFTEST=1 plugin_case P2309-help-ninth-field-undocumented T14.G27 "$MUTH" 's/^# scope, the T13\.0 and T14 switches, and the plugin of the control.s ADAPTS checker$/# scope and the T13.0 and T14 switches/'
+T14_SELFTEST=1 plugin_case P2316-anchors-miss-not-counted T14.G28 "$MUTH" 's/^    if cmp -s "[$]f" "[$]WORK\/anc"; then got=miss; fi$/    if false; then got=miss; fi/'
+T14_SELFTEST=1 plugin_case P2317-anchors-expected-miss-ignored T14.G28 "$MUTH" 's/^  if \[ "[$]{6:-}" = "ANCHOR MISS" \]; then/  if false; then/'
 # The baseline runs the behavior tests of the plugins the run's T11 controls edit: a
 # copy with a broken behavior test must fail it (the harness reports CONTROL FAIL).
 expect_case "CONTROL FAIL" P835-harness-baseline-t11 T11 "$ARCHT" 's/^      f = fr\[k\] + 0$/      f = 0/'
@@ -3240,7 +3348,13 @@ plugin_case_rm P831-scope-tests-removed T15 tests/meta/test-gate-scope.sh
 plugin_case P2295-scope-adapts-column-dropped T15 "$MUTH" 's/ "\${T14_SELFTEST:-0}" "\${adapts%%\/\*}"$/ "${T14_SELFTEST:-0}"/'
 plugin_case P2296-scope-adapts-never-match T15 "$SCO" 's/ '"'"'\$9 == q { print \$2 }'"'"' / '"'"'0 { print $2 }'"'"' /'
 T11_FORCE=""
+# --- the end of the controls ---
 
+if [ "$ANCHORS" = 1 ]; then
+  printf "\ntest-mutants: %s anchors — %s apply, %s changed nothing (group: %s, mode: anchors)\n" \
+    "$ANC_N" "$((ANC_N - ANC_MISS))" "$ANC_MISS" "$GROUP"
+  [ "$ANC_MISS" -eq 0 ]; exit
+fi
 [ "$LIST" = 0 ] || exit 0
 
 # Every control has finished: print the rest and count the results.

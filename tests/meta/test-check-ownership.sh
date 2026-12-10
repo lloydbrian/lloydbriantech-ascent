@@ -230,11 +230,47 @@ M
 <img alt="Fixture banner. 3 plugins, 5 components, 1 project skills, 2 test suites, 5 negative controls, 2 ADRs." src="docs/assets/ascent-banner-light.svg">
 <img alt="Plugins: 3" src="https://img.shields.io/badge/plugins-3-0b6e4f">
 
+> [!TIP]
+> **New in v9.9.0:** alpha checks run on every change.
+
+## Plugins for any repository
+
 | Plugin | Version | Pillars | Ask | What it does |
 |---|---|---|---|---|
 | [`ascent-alpha`](plugins/ascent-alpha/README.md) | 0.2.0 | Resilience | "alpha?" | Alpha |
 | [`ascent-beta`](plugins/ascent-beta/README.md) | 0.1.0 | Trust | "beta?" | Beta |
 | [`ascent-delivery`](plugins/ascent-delivery/README.md) | 0.1.2 | Value | "ship" | Delivery |
+
+## Status and roadmap
+
+| | What | Status |
+|---|---|---|
+| **Now** | v9.9.0: alpha checks run on every change | Released |
+| **Next** | Beta checks for the running service | Planned |
+
+| Release | Date | What changed for you |
+|---|---|---|
+| v9.9.0 | Dec 6, 2026 | Alpha checks run on every change |
+| v0.1–v9.8 | 2026 | The foundation |
+
+## Documentation
+
+| Ask | Read |
+|---|---|
+| `SKILL.md` and AL-R1 | [the skill](skills/lloydbriantech-ascent/SKILL.md) |
+M
+  mk CHANGELOG.md <<'M'
+# Changelog
+
+## [Unreleased]
+
+## [9.9.0] — 2026-12-06
+
+**In short:** alpha checks run on every change.
+
+## [0.4.31] — 2026-12-04
+
+**Older releases need no In short line.**
 M
   mk docs/framework/PILLARS.md <<'M'
 # Pillars
@@ -319,7 +355,7 @@ edit() {
   cat "$WORK/edit" > "$F/$1"
 }
 run() { [ "$SKIP" = 1 ] && return 0; PATH="$SHIM:$PATH" bash "$CHK" "$F" > "$WORK/out" 2>&1; RC=$?; }
-# expect RULE — only RULE fails (all eleven rules still print), exit 1; "none" — all pass, exit 0
+# expect RULE — only RULE fails (all twelve rules still print), exit 1; "none" — all pass, exit 0
 expect() {
   [ "$SKIP" = 1 ] && return 0
   run
@@ -327,9 +363,9 @@ expect() {
   fails=$(sed -n 's/^FAIL  \(T13\.[0-9]*\) .*/\1/p' "$WORK/out" | tr '\n' ' ' | sed 's/ $//')
   n=$(grep -cE '^(PASS|FAIL)  T13\.[0-9]+ ' "$WORK/out")
   if [ "$1" = none ]; then
-    if [ -z "$fails" ] && [ "$RC" -eq 0 ] && [ "$n" -eq 11 ]; then ok
-    else bad "$CASE: expected all 11 to pass, got rc=$RC n=$n fails='$fails': $(grep '^FAIL' "$WORK/out" | head -2 | tr '\n' ';')"; fi
-  elif [ "$fails" = "$1" ] && [ "$RC" -eq 1 ] && [ "$n" -eq 11 ]; then
+    if [ -z "$fails" ] && [ "$RC" -eq 0 ] && [ "$n" -eq 12 ]; then ok
+    else bad "$CASE: expected all 12 to pass, got rc=$RC n=$n fails='$fails': $(grep '^FAIL' "$WORK/out" | head -2 | tr '\n' ';')"; fi
+  elif [ "$fails" = "$1" ] && [ "$RC" -eq 1 ] && [ "$n" -eq 12 ]; then
     if [ -n "${2:-}" ] && ! grep "^FAIL  ${1%% *} " "$WORK/out" | grep -qF -- "$2"; then bad "$CASE: $1 failed without '$2': $(grep "^FAIL  ${1%% *} " "$WORK/out")"; else ok; fi
   else bad "$CASE: expected only $1 to fail, got rc=$RC n=$n fails='$fails': $(grep '^FAIL' "$WORK/out" | head -3 | tr '\n' ';')"; fi
 }
@@ -495,6 +531,37 @@ matrix() {
   c readme-stray-figure; printf '%s\n' "We ship 4 plugins." >> "$F/README.md"; expect T13.11 "README.md says 4 plugins, the repository has 3"
   c skill-version; edit skills/lloydbriantech-ascent/SKILL.md 's/^version: 9.9.0$/version: 9.8.0/' && expect T13.11 "SKILL.md says version 9.8.0, the Makefile says 9.9.0"
   c badge; edit README.md 's/badge\/plugins-3-/badge\/plugins-2-/' && expect T13.11 "the README plugin badge says 2, 3 plugins are released"
+  # T13.12 the README stays readable, and the CHANGELOG says each release in short
+  c t12-now-stale; edit README.md 's/^| \*\*Now\*\* | v9.9.0:/| **Now** | v9.8.0:/' && expect T13.12 "README Now row: does not open with v9.9.0:"
+  c t12-now-missing; edit README.md '/^| \*\*Now\*\* |/d' && expect T13.12 "README: no Now row in the Status and roadmap table"
+  c t12-next-long; edit README.md 's/^| \*\*Next\*\* | Beta checks for the running service |/| **Next** | Beta Beta Beta Beta Beta Beta Beta Beta Beta Beta Beta Beta Beta Beta Beta Beta Beta Beta Beta Beta Beta Beta Beta Beta Beta Beta Beta Beta Beta Beta Beta Beta Beta Beta Beta Beta Beta Beta Beta Beta Beta Beta Beta Beta Beta Beta Beta Beta Beta Beta Beta B |/' && expect T13.12 "README **Next** row: 256 characters, over 250"
+  c t12-release-250; edit README.md 's/^| v9.9.0 | Dec 6, 2026 | Alpha checks run on every change |/| v9.9.0 | Dec 6, 2026 | AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA |/' && expect none
+  c t12-release-backtick; edit README.md 's/^| v9.9.0 | Dec 6, 2026 | Alpha checks/| v9.9.0 | Dec 6, 2026 | `alpha-check` checks/' && expect T13.12 "README v9.9.0 row: a backticked name"
+  c t12-release-rule-id; edit README.md 's/^| v9.9.0 | Dec 6, 2026 | Alpha checks run/| v9.9.0 | Dec 6, 2026 | Alpha checks (AL-R1) run/' && expect T13.12 "README v9.9.0 row: a rule id"
+  c t12-release-adr; edit README.md 's/^| v9.9.0 | Dec 6, 2026 | Alpha checks run on every change |/| v9.9.0 | Dec 6, 2026 | Alpha checks run on every change (ADR-012) |/' && expect T13.12 "README v9.9.0 row: an ADR number"
+  c t12-collapsed-row; edit README.md 's/^| v0.1–v9.8 | 2026 | The foundation |/| v0.1–v9.8 | 2026 | The `alpha` foundation |/' && expect T13.12 "README v0.1–v9.8 row: a backticked name"
+  c t12-plugin-cell; edit README.md 's/| "alpha?" | Alpha |$/| "alpha?" | Alpha, `AL-R1` |/' && expect T13.12 "README ascent-alpha row: a backticked name"
+  c t12-plugin-ask-free; edit README.md 's/| "alpha?" | Alpha |$/| `alpha` | Alpha |/' && expect none
+  c t12-other-tables-free; edit README.md 's/^| `SKILL.md` and AL-R1 |/| `SKILL.md`, ADR-012 and AL-R1, '"$(printf '%0300d' 0)"' |/' && expect none
+  c t12-whats-new-stale; edit README.md 's/^> \*\*New in v9.9.0:\*\*/> **New in v9.8.0:**/' && expect T13.12 "README What's new: names v9.8.0, the Makefile says 9.9.0"
+  c t12-whats-new-missing; edit README.md '/^> \*\*New in v9.9.0:\*\*/d' && expect T13.12 "README: no \"**New in v9.9.0:**\" line"
+  c t12-in-short-missing; edit CHANGELOG.md '/^\*\*In short:\*\* alpha/d' && expect T13.12 "CHANGELOG 9.9.0: no \"**In short:**\" line"
+  c t12-in-short-later-section; edit CHANGELOG.md '/^\*\*In short:\*\* alpha/d' && printf '%s\n' '**In short:** says the old one.' >> "$F/CHANGELOG.md" && expect T13.12 "CHANGELOG 9.9.0: no"
+  c t12-older-exempt; edit CHANGELOG.md 's/^## \[0.4.31\]/## [0.4.30]/' && expect none
+  c t12-changelog-missing; rm "$F/CHANGELOG.md"; expect T13.12 "CHANGELOG.md not found"
+  # the final review: a renamed heading turns no rule off, characters are counted (not
+  # bytes), In short opens its section and is held to the same plain rules, README.md
+  # is already required by T13.4, and a pre-release heading is a release too
+  c t12-plugin-heading-renamed; edit README.md 's/^## Plugins for any repository$/## Plugins/' && expect T13.12 "README: no plugin rows under"
+  c t12-status-heading-renamed; edit README.md 's/^## Status and roadmap$/## Status/' && expect T13.12 "README: no release rows under"
+  c t12-multibyte-240; edit README.md 's/^| v9.9.0 | Dec 6, 2026 | Alpha checks run on every change |/| v9.9.0 | Dec 6, 2026 | AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA———————————————————————————————————————— |/' && expect none
+  c t12-multibyte-251; edit README.md 's/^| v9.9.0 | Dec 6, 2026 | Alpha checks run on every change |/| v9.9.0 | Dec 6, 2026 | AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA———————————————————————————————————————— |/' && expect T13.12 "README v9.9.0 row: 251 characters, over 250"
+  c t12-in-short-not-first; edit CHANGELOG.md 's/^## \[9.9.0\] — 2026-12-06$/&\
+\
+Opening text./' && expect T13.12 "CHANGELOG 9.9.0: no \"**In short:**\" line"
+  c t12-in-short-backtick; edit CHANGELOG.md 's/^\*\*In short:\*\* alpha checks/**In short:** `alpha` checks/' && expect T13.12 "CHANGELOG 9.9.0 In short: a backticked name"
+  c t12-in-short-long; edit CHANGELOG.md 's/^\*\*In short:\*\* alpha checks run on every change[.]/**In short:** AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA./' && expect T13.12 "CHANGELOG 9.9.0 In short: 251 characters, over 250"
+  c t12-prerelease-due; edit CHANGELOG.md 's/^## \[9.9.0\]/## [9.9.0-rc.1]/' && edit CHANGELOG.md '/^\*\*In short:\*\* alpha/d' && expect T13.12 "CHANGELOG 9.9.0-rc.1: no"
 }
 
 realpath_of() { (cd "$(dirname "$1")" && printf '%s/%s\n' "$(pwd -P)" "$(basename "$1")"); }

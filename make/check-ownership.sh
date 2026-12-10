@@ -36,6 +36,12 @@
 #          plugin line and carry a figures line, and every "N label" figure in
 #          them and in the README (the banner's alt text) is counted from the
 #          repository, as is the README's plugin badge
+#   T13.12 readable README (ADR-036): the summary cells of the README's status
+#          table, release table and plugin table are short and plain: at most
+#          250 characters, with no backticks, rule ids or ADR numbers, and a
+#          table with no rows fails (a renamed heading); the Now row and the
+#          "New in" line name the Makefile's version; every CHANGELOG release
+#          from 0.4.32 on, pre-releases too, opens with a plain "**In short:**"
 #
 # Usage: check-ownership.sh [ROOT]   (ROOT defaults to the repo root)
 # Exit 0 when every rule passes, 1 otherwise.
@@ -392,5 +398,54 @@ done
 bn=$({ sed -n 's/.*badge\/plugins-\([0-9][0-9]*\)-.*/\1/p' "$ROOT/README.md" 2>/dev/null || true; } | head -1)
 [ "$bn" = "$NREL" ] || echo "the README plugin badge says ${bn:-nothing}, $NREL plugins are released" >> "$W/t11"
 report "T13.11" "capability map and banner: versions and counts match the repository" "$W/t11"
+
+# T13.12 — the README stays readable for every reader, and the CHANGELOG says each release in short
+: > "$W/t12"
+FVR=$(sed -n 's/^FRAMEWORK_VERSION := //p' "$ROOT/Makefile" 2>/dev/null | head -1)
+# A summary is plain: at most 250 characters (UTF-8 continuation bytes are not counted, so
+# every awk counts the same under LC_ALL=C), with no backticks, rule ids or ADR numbers
+T12_PLAIN='
+    function plain(where, c,   t) {
+      sub(/ [|]$/, "", c)
+      t = c; gsub(/[\200-\277]/, "", t)
+      if (length(t) > 250) print where ": " length(t) " characters, over 250; keep it short and plain, the detail goes in the CHANGELOG body or the plugin README"
+      if (index(c, "`")) print where ": a backticked name; say what it does for the reader instead"
+      if (c ~ /(^|[^A-Za-z0-9-])[A-Z][A-Z]+-[A-Z]+[0-9]+/) print where ": a rule id; say what the rule checks instead"
+      if (c ~ /ADR-[0-9]/) print where ": an ADR number; the CHANGELOG links the ADR"
+    }'
+if [ -f "$ROOT/README.md" ]; then
+  LC_ALL=C awk -F' [|] ' -v fv="$FVR" "$T12_PLAIN"'
+    /^## / { sec = $0; next }
+    /^> [*][*]New in v[^:]*:[*][*]/ { wn = 1; v = $0; sub(/^> [*][*]New in v/, "", v); sub(/:.*/, "", v)
+      if (v != fv) print "README What\047s new: names v" v ", the Makefile says " fv; next }
+    sec == "## Status and roadmap" && /^[|] [*][*](Now|Next|Later)[*][*] [|]/ {
+      r = $1; sub(/^[|] /, "", r); plain("README " r " row", $2)
+      if (r == "**Now**") { now = 1; if (index($2, "v" fv ":") != 1) print "README Now row: does not open with v" fv ":, the Makefile version" }
+      next
+    }
+    sec == "## Status and roadmap" && /^[|] v[0-9]/ { rel++; r = $1; sub(/^[|] /, "", r); plain("README " r " row", $3); next }
+    sec == "## Plugins for any repository" && /^[|] [[]`ascent-/ { plg++; r = $1; sub(/^[|] [[]`/, "", r); sub(/`.*/, "", r); plain("README " r " row", $5); next }
+    END {
+      if (!now) print "README: no Now row in the Status and roadmap table"
+      if (!rel) print "README: no release rows under \"## Status and roadmap\"; a renamed heading turns this check off"
+      if (!plg) print "README: no plugin rows under \"## Plugins for any repository\"; a renamed heading turns this check off"
+      if (!wn) print "README: no \"**New in v" fv ":**\" line"
+    }
+  ' "$ROOT/README.md" >> "$W/t12"
+fi
+if [ -f "$ROOT/CHANGELOG.md" ]; then
+  # In short is the first non-blank line under a release heading (pre-releases included)
+  LC_ALL=C awk "$T12_PLAIN"'
+    function due(v,   a) { sub(/-.*/, "", v); split(v, a, "."); return a[1] > 0 || a[2] > 4 || (a[2] == 4 && a[3] >= 32) }
+    function close_section() { if (cur != "" && !ok) print "CHANGELOG " cur ": no \"**In short:**\" line" }
+    /^## [[][0-9]+[.][0-9]+[.][0-9]+(-[0-9A-Za-z.-]+)?[]]/ { close_section(); cur = $2; gsub(/[][]/, "", cur); ok = !due(cur); first = due(cur); next }
+    /^## / { close_section(); cur = ""; first = 0; next }
+    first && NF { first = 0; if ($0 ~ /^[*][*]In short:[*][*] /) { ok = 1; t = $0; sub(/^[*][*]In short:[*][*] /, "", t); plain("CHANGELOG " cur " In short", t) } }
+    END { close_section() }
+  ' "$ROOT/CHANGELOG.md" >> "$W/t12"
+else
+  echo "CHANGELOG.md not found" >> "$W/t12"
+fi
+report "T13.12" "readable README: plain summaries at v$FVR, and an In short line for every release from 0.4.32" "$W/t12"
 
 [ "$NFAIL" -eq 0 ]

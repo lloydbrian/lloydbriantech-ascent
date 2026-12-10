@@ -28,6 +28,40 @@ See [`docs/framework/ROADMAP.md`](docs/framework/ROADMAP.md) for the full roadma
 
 ---
 
+## [0.4.32] — 2026-12-07
+
+**In short:** Claude now asks before running a project script that could publish or deploy. Security checks raise fewer false alarms, a database left unencrypted by a template setting is now caught, and the README says plainly what each release changed for you.
+
+**The deferred minors, and the lessons of the last release turned into checks.** `ascent-adr` 0.1.4, `ascent-ai` 0.1.2, `ascent-delivery` 0.3.4, `ascent-docs` 0.1.3, `ascent-governance` 0.3.4, `ascent-ops` 0.4.1, `ascent-security` 0.6.2 and `ascent-session` 0.1.1 ([ADR-036](docs/framework/DECISIONS/ADR-036-ask-for-release-scripts-and-check-anchors-first.md)). The first CI run of v0.4.31 found four negative controls whose edits applied under macOS's sed and not under Linux's, or had gone stale with a version bump; it took 90 minutes to find them. `make test-mutants ANCHORS=1` finds such a control in seconds, on both platforms, before any control runs. No new dependency.
+
+### Added
+
+- `make test-mutants ANCHORS=1` (`make/test-mutants.sh --anchors`): applies every control's edit to a copy of its file, with the sed of the platform it runs on, and fails on each edit that changes nothing; no gate runs, so every control together takes about 35 seconds. A control that expects `ANCHOR MISS` passes only when it misses, and a sed the platform cannot read is a miss. It runs among the cheap checks of every pull request on both platforms, before each negative-control job, and in `make gate-changed`. Its first run found four anchors this release's own edits had made stale
+- The operator-boundary hook (`ascent-delivery` 0.3.4) **asks** before a release-like project script runs: `npm run deploy`, `yarn deploy`, `pnpm run publish:docs`, `bun run upload-assets`, `hatch run publish`, `pdm run release`, `poetry run ship`, `uv run deploy.py`. The script's commands live in `package.json` or `pyproject.toml`, which the hook does not read, so the operator gets a permission prompt with the reason (a PreToolUse `ask` decision) instead of a silent run. A name is release-like when it is `publish`, `release`, `deploy`, `upload` or `ship`, alone or followed by `-`, `_`, `:` or `.`; `deployment-docs` and `predeploy` are not. A block anywhere in the same command line still wins, and a contract's `deploy_prod` entry is still blocked
+- The README is written for every reader, technical or not: a "What's new" box, a "Start here" table by role, the plugins grouped by stage of the work (plan, build, check, launch, run), a plain summary per plugin, a status section that says briefly what each release changed for you, and one status legend (✅ 🔄 🗓️) in the README and the ROADMAP's new "At a glance". Releases before v0.4.23 are one summary row; their detail stays here
+- The ownership gate's T13.12 keeps it that way: each summary in the README's status, release and plugin tables is a short plain summary of at most 250 characters with no backticked names, rule ids or ADR numbers, and a renamed heading fails rather than switching the check off; the Now row and the "New in" line name the current version; and every release from this one on, pre-releases included, opens with an "**In short:**" line held to the same rules, which GitHub's release notes show first
+- `make test-plugins` T11 reads every plugin's scripts and hooks for a process substitution (`< <(…)`) or `| head`, which can end a script under `set -e` and `pipefail` on a loaded machine; the check moved from `ascent-adr`'s own test into the gate
+
+### Fixed
+
+- `ascent-security` security-audit (template skill and test): a string literal followed by a `//` comment, or by a `/* */` comment with nothing after it, is a literal, so `el.innerHTML = "<p>ok</p>"; // reset` is no longer a raw HTML sink, while code after a closed comment (`"" /* clear */ + userHtml`) is still read; JavaScript's `|| safe` is not the `|safe` filter; a `%` inside the SQL string, such as `LIKE '%admin%'`, is not the `%` operator
+- `ascent-security` live checks: a `303` from the plain-HTTP origin to `https://` counts as the HTTPS redirect (SEC-L12). `security-test` says that the contract's `endpoints` are server routes: a page a single-page app routes on the client answers 200 with or without sign-in, so declaring it `required` gave a false SEC-L11 High
+- `ascent-ops` OPS-S11: `StorageEncrypted: !Ref P` (or `Ref: P`, `{ Ref: P }`) fails when parameter `P` of the same template has `Default: false`; any other reference still counts as set
+- `ascent-adr` `check-decision-drift.sh`: the ADR-status lookup no longer dies of SIGPIPE (exit 141) on a long ADR list; it reads a here-string. Two unused variables (`OUT` here, `rung` in `check-audit.sh`) are gone
+- The 20 process substitutions and `| head` pipes in `ascent-governance` (13), `ascent-docs` (2), `ascent-ops` (2), `ascent-ai`, `ascent-security` and `ascent-session` scripts are here-strings, temporary files, `awk 'NR <= n'` or `find -print -quit`
+- The operator-boundary hook reads past the options that pick a package or a directory (`pnpm -F web`, `yarn --cwd web`) and yarn's `workspace <name>` and `workspaces foreach` prefixes, so `pnpm -F web publish`, `yarn --cwd web publish` and `yarn workspace web publish` are blocked like `npm publish`, and `uv run npm run deploy` asks
+- `make/test-mutants.sh`: an `ADAPTS=` on a line of its own is refused (as a shell assignment it narrowed every control after it); a missing adapter table is named as missing; `--help` gives the 9th `--list` field and `ADAPTS=`. `tests/meta/test-gate-scope.sh` accepts a plugin name with digits and more than one hyphen in that field
+- `release.yml`: the release title skips the "**In short:**" line, so a release is named after its lead sentence ("v0.4.32 — The deferred minors, …"), not "In short:"
+
+### Changed
+
+- `ascent-delivery` delivery loop, Step 3 and the Tests lens: a negative control must fail on every platform CI runs, checked on each before the hand-off. `CONTRIBUTING.md` says how: `ANCHORS=1`, `[$]` before `)`, no `x` filler in fixtures
+- Eight controls that named a version (P229, P292, P791, P793, P995, P1056, P1100, P1180) match any version, so a version bump no longer makes them stale
+- Controls P2299–P2354 and M104
+- `make/mutant-order.tsv`: rows for the v0.4.32 controls, from this release's final fast run
+
+---
+
 ## [0.4.31] — 2026-12-04
 
 **The adapters control group, split and scoped to what a change can break.** `ascent-governance` 0.3.3 ([ADR-035](docs/framework/DECISIONS/ADR-035-adapter-controls-scoped-to-the-checker-they-break.md)). The macOS full-mode job for `ascent-governance-adapters` hit its 150-minute limit on 2026-11-27. The group is now three, a control that breaks one checker's adapter runs only that checker's tests in fast mode, and a pull request runs the adapter controls of the plugins it changes. The release workflow takes `softprops/action-gh-release` 3.0.4 (Dependabot PR #83). No new rule or contract key.

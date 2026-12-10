@@ -66,10 +66,12 @@ else GIT=1; fi
 # --- SEC-E1: tracked ----------------------------------------------------------
 if [ "$GIT" -eq 1 ]; then
   n=0
+  # a file, not a process substitution: no /dev/fd or named pipe (-z output holds NULs, so not a here-string)
+  git ls-files -z -- . 2>/dev/null > "$T/tracked" || : > "$T/tracked"
   while IFS= read -r -d '' f; do
     is_env "$f" || continue
     n=$((n + 1)); fail SEC-E1 High "$f" "this .env file is tracked by git: every clone and every fork has its values; remove it from the index (git rm --cached), ignore it, and rotate what it held"
-  done < <(git ls-files -z -- . 2>/dev/null)     # -z: a path with a space, a quote or a letter outside ASCII is read as it is
+  done < "$T/tracked"     # -z: a path with a space, a quote or a letter outside ASCII is read as it is
   [ "$n" -eq 0 ] && echo "PASS  SEC-E1  no .env file is tracked by git"
 else
   echo "N/A   SEC-E1  $WHY: whether a .env file is tracked was not checked"

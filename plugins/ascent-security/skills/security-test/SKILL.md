@@ -11,7 +11,7 @@ description: >-
   then rates the results and the reports (SEC-L9, SEC-L10) and the red-team
   results (SEC-R1–R3).
   Never sends a request to anything but the test fixture on 127.0.0.1.
-version: 0.6.1
+version: 0.6.2
 allowed-tools: Read, Grep, Glob, Bash(git ls-files:*), Bash(git log:*)
 ---
 
@@ -89,6 +89,8 @@ Read `.ascent/contract.yml`, or `.claude/contract.yml` where ASCENT-named files 
 If `endpoints` or `live` is missing, **detect, don't ask.** Propose the endpoints from the routes in the code (Express, Fastify, Flask, FastAPI, Django, Go `http.HandleFunc`, Spring mappings, an OpenAPI file), each with its methods, whether it requires sign-in (a guard or middleware on the route), whether it writes, and whether it calls a model; propose `targets` from `.env.example` base URLs, Compose ports and the README. Mark each detected value `# detected: <path:line>` and each guess `# guess`. Show the proposal once and ask the operator to confirm it. Write nothing: the operator commits the file. Until it is confirmed, each target the contract lacks is a Low "unmeasured" finding.
 
 Every `endpoints` entry becomes one `--endpoint 'METHODS PATH AUTH FLAGS'` (`'GET,DELETE /api/items/{id} required write'`), passed to all three scripts.
+
+List server routes only: the paths the server itself answers, such as API paths. A page the browser app routes on the client (`/settings` in a single-page app) gets the same HTML shell, status 200, with or without sign-in, so declaring it `required` gives a false SEC-L11 High. Protect such a page through the API calls it makes, and list those.
 
 ### Step 1 — Check the threat model first
 

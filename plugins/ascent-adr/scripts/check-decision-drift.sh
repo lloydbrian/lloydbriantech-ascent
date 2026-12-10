@@ -83,7 +83,9 @@ if [ -n "$DIR" ] && [ -d "$DIR" ]; then
   set -- ${ADRS[@]+"${ADRS[@]}"}
   [ $# -gt 0 ] && STAT=$(awk -v MODE=list -f "$LIB/adr-common.awk" -f "$LIB/adr-tool.awk" "$@")
 fi
-status_of() { printf '%s\n' "$STAT" | awk -F'\t' -v n="$1" '$1 == n { print ($2 == "" ? "without a status" : $2); f = 1; exit } END { if (!f) print "missing" }'; }
+# A here-string, not a pipe: the awk stops at the first match, and a printf still writing to it
+# would die of SIGPIPE on a long list (status 141 under pipefail, which set -e turns into an exit).
+status_of() { awk -F'\t' -v n="$1" '$1 == n { print ($2 == "" ? "without a status" : $2); f = 1; exit } END { if (!f) print "missing" }' <<< "$STAT"; }
 
 # The files a forbid searches.
 if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then LIST=$(git ls-files --cached --others --exclude-standard -- .)
@@ -93,7 +95,7 @@ if [ "$SHARED" = 1 ]; then XD="/"; XF=$(adrs_in "$DIR" | sed 's|^\./||'); else X
 LIST=$(printf '%s\n' "$LIST" | XF="$XF" awk -v d="$XD" 'BEGIN { n = split(ENVIRON["XF"], a, "\n"); for (i = 1; i <= n; i++) x[a[i]] = 1 }
   NF && (d == "/" || index($0, d) != 1) && !($0 in x) && $0 !~ /^\.(ascent|claude)\//' | LC_ALL=C sort)
 
-OUT=""; NFAIL=0; NOTES=""; CK1=0; CK2=0; CK3=0; F1=""; F2=""; F3=""
+NFAIL=0; NOTES=""; CK1=0; CK2=0; CK3=0; F1=""; F2=""; F3=""
 fail() {  # CHECK SEVERITY WHERE MESSAGE
   if [ "$MATURITY" = prototype ]; then NOTES="${NOTES}$(printf 'NOTE  %-7s %-6s %s  %s (prototype: not rated)' "DEC-$1" "$2" "$3" "$4")
 "; return; fi

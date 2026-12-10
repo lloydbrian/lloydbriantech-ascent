@@ -133,6 +133,9 @@ start redirect-http; RH=$(cat "$WORK/port-redirect-http")
 (unset CLAUDECODE; bash "$RUN" --target local --url "https://127.0.0.1:$RH" --http-port "$RH" --today 2026-11-20 --timeout 3 --out "$WORK/w.tsv") >"$WORK/o" 2>&1
 has w-redirect-http "$(row "$WORK/w.tsv" https-redirect GET /)" "$(printf '301\thttps=0')"
 lacks w-no-location "$(cat "$WORK/w.tsv")" 'example.invalid'
+start redirect-303; R3=$(cat "$WORK/port-redirect-303")
+(unset CLAUDECODE; bash "$RUN" --target local --url "https://127.0.0.1:$R3" --http-port "$R3" --today 2026-11-20 --timeout 3 --out "$WORK/x.tsv") >"$WORK/o" 2>&1
+has x-redirect-303 "$(row "$WORK/x.tsv" https-redirect GET /)" "$(printf '303\thttps=1')"
 lacks s-no-post "$(awk -F'\t' '$2 == "POST" || $2 == "DELETE"' "$F")" 'POST'
 
 # The dry run sends nothing: it plans against a port nothing listens on.

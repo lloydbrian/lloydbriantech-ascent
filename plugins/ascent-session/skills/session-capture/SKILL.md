@@ -10,7 +10,7 @@ description: >-
   appended, and writes them only after approval: the session state is
   overwritten, the working memory is only ever appended to. Suggests an ADR
   for a decision that constrains the architecture. Never commits.
-version: 0.1.0
+version: 0.1.1
 allowed-tools: Read, Grep, Glob, Bash(git ls-files:*), Bash(git log:*)
 ---
 
