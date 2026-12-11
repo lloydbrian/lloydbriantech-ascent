@@ -25,7 +25,7 @@
 #                       field of the list); a change to ascent-governance runs its
 #                       adapters groups whole, as one of its groups
 #   make/check-ownership.sh, tests/meta/test-check-ownership.sh
-#                       T13.0, the ownership and ownership-checker groups
+#                       T13.0, the ownership and ownership-checker-* groups
 #   docs/framework/OWNERSHIP.md                       the ownership group
 #   make/mutants.tsv, skills/lloydbriantech-ascent/assets/   the core group
 #   tests/meta/test-gate-fast.sh                      the harness group (T14's controls)
@@ -173,7 +173,8 @@ while IFS= read -r p; do
     make/gate-scope.sh) everything "$p" "the scope rules themselves" ;;
     make/test-mutants.sh) harness_lines ;;
     make/check-ownership.sh|tests/meta/test-check-ownership.sh)
-      T13=1; group ownership; group ownership-checker; why "$p" "the ownership checker: T13.0, groups ownership ownership-checker" ;;
+      T13=1; group ownership; for g in $GROUPS_ALL; do case "$g" in ownership-checker|ownership-checker-*) group "$g" ;; esac; done
+      why "$p" "the ownership checker: T13.0, groups ownership and ownership-checker-*" ;;
     docs/framework/OWNERSHIP.md) group ownership; why "$p" "the registry: the ownership group" ;;
     make/mutants.tsv|skills/lloydbriantech-ascent/assets/*) group core; why "$p" "the template: the core group" ;;
     tests/meta/test-gate-fast.sh) group harness; why "$p" "T14's fixture: the harness group" ;;

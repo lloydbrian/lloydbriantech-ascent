@@ -52,6 +52,7 @@ See [`docs/framework/ROADMAP.md`](docs/framework/ROADMAP.md) for the full roadma
 - The operator-boundary hook reads past the options that pick a package or a directory (`pnpm -F web`, `yarn --cwd web`) and yarn's `workspace <name>` and `workspaces foreach` prefixes, so `pnpm -F web publish`, `yarn --cwd web publish` and `yarn workspace web publish` are blocked like `npm publish`, and `uv run npm run deploy` asks
 - `make/test-mutants.sh`: an `ADAPTS=` on a line of its own is refused (as a shell assignment it narrowed every control after it); a missing adapter table is named as missing; `--help` gives the 9th `--list` field and `ADAPTS=`. `tests/meta/test-gate-scope.sh` accepts a plugin name with digits and more than one hyphen in that field
 - `release.yml`: the release title skips the "**In short:**" line, so a release is named after its lead sentence ("v0.4.32 — The deferred minors, …"), not "In short:"
+- The `ownership-checker` control group is split into five, `ownership-checker-1` to `-5`, of six or seven controls each. T13.12's fixture cases made every one of its 33 controls slower, and on the pull request the macOS job reached its 25-minute limit after 11 of them, all killed (ADR-022 decision 10). macOS runs three controls at a time, the baseline among them, at about six minutes a batch, so a group of at most eight fits in about 18 minutes. `make/gate-scope.sh` runs all five for a change to the checker or its tests
 
 ### Changed
 

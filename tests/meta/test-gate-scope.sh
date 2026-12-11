@@ -32,7 +32,8 @@ alpha-two${TAB}P902-alpha-skill${TAB}T7${TAB}edit${TAB}plugins/alpha/skills/x/SK
 beta${TAB}P903-beta-script${TAB}T11${TAB}edit${TAB}plugins/beta/scripts/b.sh${TAB}beta${TAB}0${TAB}0${TAB}-
 ownership${TAB}P904-own-readme${TAB}T13.11${TAB}edit${TAB}README.md${TAB}none${TAB}0${TAB}0${TAB}-
 ownership${TAB}P911-own-registry${TAB}T13.2${TAB}edit${TAB}docs/framework/OWNERSHIP.md${TAB}none${TAB}0${TAB}0${TAB}-
-ownership-checker${TAB}P905-own-checker${TAB}T13.0${TAB}edit${TAB}make/check-ownership.sh${TAB}none${TAB}1${TAB}0${TAB}-
+ownership-checker-1${TAB}P905-own-checker${TAB}T13.0${TAB}edit${TAB}make/check-ownership.sh${TAB}none${TAB}1${TAB}0${TAB}-
+ownership-checker-2${TAB}P916-own-checker-two${TAB}T13.0${TAB}edit${TAB}make/check-ownership.sh${TAB}none${TAB}1${TAB}0${TAB}-
 ownership${TAB}P906-own-blueprint${TAB}T13.3${TAB}rm${TAB}plugins/beta/blueprints/site${TAB}none${TAB}0${TAB}0${TAB}-
 harness${TAB}P907-harness-gate${TAB}T14.G2${TAB}edit${TAB}make/test-plugins.sh${TAB}all${TAB}0${TAB}1${TAB}-
 harness${TAB}P908-harness-docs${TAB}T5${TAB}expect${TAB}docs/framework/PHILOSOPHY.md${TAB}all${TAB}0${TAB}0${TAB}-
@@ -53,7 +54,7 @@ T
 cat > "$WORK/tests/beta/test-b.sh" <<'T'
 for d in "$PLUGIN"/../ascent-*/; do echo "$d"; done
 T
-EVERY='[{"name":"core","group":"core","ids":""},{"name":"alpha","group":"alpha","ids":""},{"name":"alpha-two","group":"alpha-two","ids":""},{"name":"beta","group":"beta","ids":""},{"name":"ownership","group":"ownership","ids":""},{"name":"ownership-checker","group":"ownership-checker","ids":""},{"name":"harness","group":"harness","ids":""},{"name":"scope","group":"scope","ids":""},{"name":"gov-adapters-1","group":"gov-adapters-1","ids":""},{"name":"gov-adapters-2","group":"gov-adapters-2","ids":""}]'
+EVERY='[{"name":"core","group":"core","ids":""},{"name":"alpha","group":"alpha","ids":""},{"name":"alpha-two","group":"alpha-two","ids":""},{"name":"beta","group":"beta","ids":""},{"name":"ownership","group":"ownership","ids":""},{"name":"ownership-checker-1","group":"ownership-checker-1","ids":""},{"name":"ownership-checker-2","group":"ownership-checker-2","ids":""},{"name":"harness","group":"harness","ids":""},{"name":"scope","group":"scope","ids":""},{"name":"gov-adapters-1","group":"gov-adapters-1","ids":""},{"name":"gov-adapters-2","group":"gov-adapters-2","ids":""}]'
 FULLRUN="full=1 t11=all t13_selftest=1 harness=[\"test-gate-sections\",\"test-mutants-harness\"] targets=$EVERY"
 g() { printf '{"name":"%s","group":"%s","ids":""}' "$1" "$1"; }   # GROUP — a whole group's target
 sel() { printf '{"name":"selected","group":"all","ids":"%s"}' "$*"; }   # IDS — the selected controls' target
@@ -124,8 +125,8 @@ paths skills/lloydbriantech-ascent/assets/template/backend/health.js
 expect reader-directory t11=alpha "targets=[$(g core)]"
 
 # The ownership checker, the registry, the template and the meta tests
-paths make/check-ownership.sh; expect checker t13_selftest=1 "targets=[$(g ownership),$(g ownership-checker)]"
-paths tests/meta/test-check-ownership.sh; expect checker-tests t13_selftest=1 "targets=[$(g ownership),$(g ownership-checker)]"
+paths make/check-ownership.sh; expect checker t13_selftest=1 "targets=[$(g ownership),$(g ownership-checker-1),$(g ownership-checker-2)]"
+paths tests/meta/test-check-ownership.sh; expect checker-tests t13_selftest=1 "targets=[$(g ownership),$(g ownership-checker-1),$(g ownership-checker-2)]"
 paths docs/framework/OWNERSHIP.md; expect registry "targets=[$(g ownership)]"
 paths make/mutants.tsv; expect mutants-tsv "targets=[$(g core)]"
 paths make/render-template.sh; expect_full render-template
@@ -170,7 +171,7 @@ D
 expect harness-group-control 'harness=["test-mutants-harness"]' "targets=[$(sel P908-harness-docs)]"
 paths make/test-mutants.sh; expect_full harness-no-diff-found
 paths make/check-ownership.sh docs/framework/OWNERSHIP.md README.md
-expect checker-whole-groups t13_selftest=1 "targets=[$(g ownership),$(g ownership-checker)]"
+expect checker-whole-groups t13_selftest=1 "targets=[$(g ownership),$(g ownership-checker-1),$(g ownership-checker-2)]"
 paths make/test-mutants.sh
 diff_of make/test-mutants.sh <<'D'
 -plugin_case P999-removed T11 "$A" 's/x/y/'

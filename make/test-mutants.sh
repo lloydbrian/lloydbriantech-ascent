@@ -1863,7 +1863,7 @@ plugin_case P610-mut-standard-drops-m1 T11 "$QEA" 's/(k == "L1" || k == "L2" || 
 
 # Ownership gate T13 (ADR-015). Every control expects one T13 rule; T11 is
 # skipped (T11_FORCE names no plugin) because no control here is about behavior
-# tests. The checker-code controls, in the ownership-checker group below, set
+# tests. The checker-code controls, in the ownership-checker groups below, set
 # T13_SELFTEST=1 and expect the fixture tests (T13.0) to catch them.
 mutant_group ascent-adr
 ADRP=plugins/ascent-adr
@@ -3168,8 +3168,12 @@ plugin_case P235-checker-stops-early T13 "$CHKO" 's/^# T13.6 — cross-plugin ma
 plugin_case P1598-registry-source-not-rebuilt T1 docs/framework/OWNERSHIP.md 's/^| any repository with git | /| any repository under git | /'
 # The ownership checker's own code (ADR-023 moved these out of ownership: they
 # depend on the checker and its fixture tests only, so a plugin or registry change
-# need not run them). Judged on T13.0, so the baseline runs T13.0.
-mutant_group ownership-checker
+# need not run them). Judged on T13.0, so the baseline runs T13.0. Five groups of
+# six or seven (v0.4.32): T13.0 reruns the checker's whole fixture suite for every
+# control, and one group of 33 passed macOS's 25-minute job limit (ADR-022 decision 10).
+# macOS runs three at a time, the baseline among them, at about six minutes a batch,
+# so a group of at most eight takes three batches, about 18 minutes.
+mutant_group ownership-checker-1
 T13_SELFTEST=1 plugin_case P236-checker-keeps-cr T13.0 "$CHKO" 's/sub(\/\\r\$\/, "", line)/sub(\/NEVERCR\/, "", line)/g'
 T13_SELFTEST=1 plugin_case P237-checker-ignores-cell-count T13.0 "$CHKO" 's/if (NC != want) printf/if (0) printf/'
 T13_SELFTEST=1 plugin_case P238-checker-ignores-lens-claims T13.0 "$CHKO" "s/| grep -q 'delivery-loop review lens' || continue/| grep -q 'never-matches' || continue/"
@@ -3177,6 +3181,7 @@ T13_SELFTEST=1 plugin_case P239-checker-skips-readme-lenses T13.0 "$CHKO" 's# "$
 T13_SELFTEST=1 plugin_case P800-checker-ignores-map-versions T13.0 "$CHKO" 's/\[ "\$mv" = "\$v" \] ||/true ||/'
 T13_SELFTEST=1 plugin_case P801-checker-ignores-figures T13.0 "$CHKO" 's/elif \[ "\$got" != "\$want" \]; then/elif false; then/'
 T13_SELFTEST=1 plugin_case P802-checker-ignores-badge T13.0 "$CHKO" 's/\[ "\$bn" = "\$NREL" \] ||/true ||/'
+mutant_group ownership-checker-2
 T13_SELFTEST=1 plugin_case P803-checker-ignores-skill-version T13.0 "$CHKO" 's/\[ "\$SKV" = "\$FV" \] ||/true ||/'
 T13_SELFTEST=1 plugin_case P810-checker-ignores-banner-plugins T13.0 "$CHKO" 's/\$(comm -23 "\$W\/t11-plugins" "\$W\/t11-line")/$(true)/'
 T13_SELFTEST=1 plugin_case P811-checker-ignores-banner-figures T13.0 "$CHKO" 's/\[ "\$got" = "\$want" \] || echo "\$doc says/true || echo "$doc says/'
@@ -3184,6 +3189,7 @@ T13_SELFTEST=1 plugin_case P812-checker-ignores-figures-line T13.0 "$CHKO" 's/||
 T13_SELFTEST=1 plugin_case P2327-checker-ignores-length T13.0 "$CHKO" 's/if (length(t) > 250) print/if (0) print/'
 T13_SELFTEST=1 plugin_case P2328-checker-ignores-backticks T13.0 "$CHKO" 's/if (index(c, "`")) print/if (0) print/'
 T13_SELFTEST=1 plugin_case P2329-checker-ignores-rule-ids T13.0 "$CHKO" 's/) print where ": a rule id/ \&\& 0) print where ": a rule id/'
+mutant_group ownership-checker-3
 T13_SELFTEST=1 plugin_case P2330-checker-ignores-adr T13.0 "$CHKO" 's/) print where ": an ADR number/ \&\& 0) print where ": an ADR number/'
 T13_SELFTEST=1 plugin_case P2331-checker-ignores-now-version T13.0 "$CHKO" 's/if (index([$]2, "v" fv ":") != 1) print/if (0) print/'
 T13_SELFTEST=1 plugin_case P2332-checker-ignores-now-missing T13.0 "$CHKO" 's/if (!now) print/if (0) print/'
@@ -3191,12 +3197,14 @@ T13_SELFTEST=1 plugin_case P2333-checker-ignores-whats-new T13.0 "$CHKO" 's/if (
 T13_SELFTEST=1 plugin_case P2334-checker-ignores-whats-new-missing T13.0 "$CHKO" 's/if (!wn) print/if (0) print/'
 T13_SELFTEST=1 plugin_case P2335-checker-in-short-never-due T13.0 "$CHKO" 's/ok = !due(cur)/ok = 1/'
 T13_SELFTEST=1 plugin_case P2336-checker-in-short-sections-run-on T13.0 "$CHKO" 's/{ close_section(); cur = [$]2;/{ cur = $2;/'
+mutant_group ownership-checker-4
 T13_SELFTEST=1 plugin_case P2337-checker-plugin-cells-skipped T13.0 "$CHKO" 's/plain("README " r " row", [$]5)/r = r/'
 T13_SELFTEST=1 plugin_case P2338-checker-plugin-ask-cell T13.0 "$CHKO" 's/plain("README " r " row", [$]5)/plain("README " r " row", $4)/'
 T13_SELFTEST=1 plugin_case P2339-checker-release-rows-skipped T13.0 "$CHKO" 's/plain("README " r " row", [$]3)/r = r/'
 T13_SELFTEST=1 plugin_case P2340-checker-changelog-missing-ok T13.0 "$CHKO" 's/echo "CHANGELOG.md not found" >> "[$]W\/t12"/true/'
 T13_SELFTEST=1 plugin_case P2348-checker-counts-bytes T13.0 "$CHKO" 's/t = c; gsub(.*/t = c/'
 T13_SELFTEST=1 plugin_case P2349-checker-no-release-rows-ok T13.0 "$CHKO" 's/if (!rel) print/if (0) print/'
+mutant_group ownership-checker-5
 T13_SELFTEST=1 plugin_case P2350-checker-no-plugin-rows-ok T13.0 "$CHKO" 's/if (!plg) print/if (0) print/'
 T13_SELFTEST=1 plugin_case P2351-checker-in-short-anywhere T13.0 "$CHKO" 's/first \&\& NF { first = 0; if/NF { first = 0; if/'
 T13_SELFTEST=1 plugin_case P2352-checker-in-short-not-plain T13.0 "$CHKO" 's/plain("CHANGELOG " cur " In short", t)/t = t/'
