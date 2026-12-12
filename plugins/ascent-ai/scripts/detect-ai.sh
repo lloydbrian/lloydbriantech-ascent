@@ -92,7 +92,7 @@ find . "${PRUNE[@]}" -o -type f \( -name '*.py' -o -name '*.ts' -o -name '*.tsx'
 [ -s "$T/files" ] && xargs -0 awk -f "$LIB/detect.awk" < "$T/files" >> "$T/found"
 # a prompts/ folder counts when it holds a file that is not code: a folder of question modules (inquirer) is not a model's prompts
 find . "${PRUNE[@]}" -o -type d -name prompts -print | sed 's|^\./||' | while IFS= read -r d; do
-  [ -n "$(find "$d" -type f ! \( -name '*.py' -o -name '*.ts' -o -name '*.tsx' -o -name '*.js' -o -name '*.jsx' -o -name '*.mjs' -o -name '*.cjs' \) -print | head -1)" ] && printf 'ai\t%s\tprompts-dir\n' "$d"
+  [ -n "$(find "$d" -type f ! \( -name '*.py' -o -name '*.ts' -o -name '*.tsx' -o -name '*.js' -o -name '*.jsx' -o -name '*.mjs' -o -name '*.cjs' \) -print -quit)" ] && printf 'ai\t%s\tprompts-dir\n' "$d"
 done >> "$T/found"
 find . "${PRUNE[@]}" -o -type d -name evals -print | sed 's|^\./||' | awk '$0 == "tests/evals" || $0 ~ /\/tests\/evals$/' | while IFS= read -r d; do printf 'ai\t%s\tevals-dir\n' "$d"; done >> "$T/found"
 for c in .ascent/contract.yml .claude/contract.yml; do

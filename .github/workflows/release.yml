@@ -52,8 +52,10 @@ jobs:
           echo "notes_file=/tmp/release-notes.md" >> "$GITHUB_OUTPUT"
           # Title: the tag, then the section's bold lead sentence without its
           # period and backticks ("v0.4.14 — Copy failures in the negative
-          # controls"). A section without a lead keeps the tag alone.
-          lead="$(awk '/^\*\*[^*]+\*\*/ { s=$0; sub(/^\*\*/, "", s); sub(/\*\*.*/, "", s); sub(/\.$/, "", s); gsub(/`/, "", s); print s; exit }' /tmp/release-notes.md)"
+          # controls"). The "**In short:**" line that opens a section from 0.4.32 on
+          # (ADR-036) is the notes' first line, never the title, so it is skipped.
+          # A section without a lead keeps the tag alone.
+          lead="$(awk '/^\*\*In short:\*\*/ { next } /^\*\*[^*]+\*\*/ { s=$0; sub(/^\*\*/, "", s); sub(/\*\*.*/, "", s); sub(/\.$/, "", s); gsub(/`/, "", s); print s; exit }' /tmp/release-notes.md)"
           if [ -n "$lead" ]; then
             echo "title=$tag — $lead" >> "$GITHUB_OUTPUT"
           else

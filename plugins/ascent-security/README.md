@@ -1,6 +1,6 @@
 # ascent-security
 
-Security checks for any repository. The checks cover `.env` discipline, hardcoded credentials (including short ones such as PINs), container privilege, nginx security headers, production URLs and dynamic code execution (`eval`, `new Function`), dependencies (lockfiles, pinning, sources, licences and an offline vulnerability scan of packages and local images), a STRIDE threat model, and live checks of a running application that the operator runs. This plugin is part of the [ASCENT framework](../../README.md), and you don't need an ASCENT project to use it.
+Security checks for any repository. The checks cover `.env` discipline, hardcoded credentials (including short ones such as PINs), container privilege, nginx security headers, production URLs, dynamic code execution (`eval`, `new Function`), weak password storage, raw HTML sinks, SQL built from strings, credentials in git history, dependencies (lockfiles, pinning, sources, licences and an offline vulnerability scan of packages and local images), a STRIDE threat model, and live checks of a running application that the operator runs. This plugin is part of the [ASCENT framework](../../README.md), and you don't need an ASCENT project to use it.
 
 | Component | Type | Use it when you ask |
 |---|---|---|

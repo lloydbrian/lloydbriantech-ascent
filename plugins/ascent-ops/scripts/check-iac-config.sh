@@ -37,8 +37,9 @@
 #   OPS-S10 Low     every parameter and variable is documented in the manual (--manual)
 #   OPS-S11 High    databases, volumes and file systems are encrypted at rest: storage_encrypted
 #               or encrypted = true (Terraform), StorageEncrypted or Encrypted: true
-#               (CloudFormation); a reference counts as set. S3 and DynamoDB are left out:
-#               AWS encrypts both by default
+#               (CloudFormation); a reference counts as set, unless it names a parameter
+#               of the same template whose Default is literal false. S3 and DynamoDB are
+#               left out: AWS encrypts both by default
 #
 # Values are never printed: a finding names the key and its file:line only.
 # Output: FAIL lines (FAIL  Sk  SEVERITY  file:line  message, or "absent" for a

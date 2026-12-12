@@ -11,7 +11,7 @@ description: >-
   fresh, the handoff current), and gives a resumption summary in which every
   claim is cited to the file and line it came from, for the person to
   confirm or correct before work starts. Read-only.
-version: 0.1.0
+version: 0.1.1
 allowed-tools: Read, Grep, Glob, Bash(git ls-files:*), Bash(git log:*)
 ---
 

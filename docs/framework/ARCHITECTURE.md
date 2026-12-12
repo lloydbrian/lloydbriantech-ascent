@@ -209,7 +209,7 @@ flowchart TB
 | Harness self-test, on ubuntu and macOS | `tests/meta/test-gate-sections.sh` and `tests/meta/test-mutants-harness.sh` (`make test-harness`), when the harness or the gate changes |
 | Negative controls, one job per target and platform | `make test-mutants GROUP=<group>` for each group the scope runs whole, and one "selected" job, `IDS=<ids>`, for the controls that edit a changed file; fast mode on pull requests and pushes, full mode in the weekly run |
 
-The scope's rules, per changed path: a plugin's files run its behavior tests, its groups and `ownership`; the ownership checker or its fixture runs T13.0, `ownership` and `ownership-checker`; the template and `make/mutants.tsv` run `core`; a harness self-test file runs that self-test; a changed control line runs that control; documentation, metadata and a version-only Makefile change run nothing more; the gate, the harness, the scope script, workflows, make files and any path without a rule run everything. Every path also runs the controls that edit it, and the behavior tests that read it: a `$ROOT/<path>` in a plugin's tests, or a glob over every plugin's directory, found in the tests when the scope runs. A newer push to a pull request cancels the older run; runs on `main` are never cancelled. `make gate-scope` shows the same scope for a local branch, and `make gate-changed` runs it.
+The scope's rules, per changed path: a plugin's files run its behavior tests, its groups and `ownership`; the ownership checker or its fixture runs T13.0, `ownership` and the five `ownership-checker-*` groups; the template and `make/mutants.tsv` run `core`; a harness self-test file runs that self-test; a changed control line runs that control; documentation, metadata and a version-only Makefile change run nothing more; the gate, the harness, the scope script, workflows, make files and any path without a rule run everything. Every path also runs the controls that edit it, and the behavior tests that read it: a `$ROOT/<path>` in a plugin's tests, or a glob over every plugin's directory, found in the tests when the scope runs. A newer push to a pull request cancels the older run; runs on `main` are never cancelled. `make gate-scope` shows the same scope for a local branch, and `make gate-changed` runs it.
 
 `.github/workflows/release.yml` runs on a version tag and creates the GitHub release from the tag's CHANGELOG entry, titled from its lead sentence. Its starter-repository job is disabled until Phase 6.
 
@@ -225,8 +225,8 @@ Every plugin goes through the delivery loop: hardened source, behavior tests, ne
 
 Lockstep across layers, with `FRAMEWORK_VERSION` in the `Makefile` as the reference; T13.11 fails when the `SKILL.md` version or the capability map disagrees with it:
 
-- Layer 1: git tag on the meta-repo (`v0.4.31`)
-- Layer 2: `version:` field in `SKILL.md` frontmatter (`0.4.31`)
+- Layer 1: git tag on the meta-repo (`v0.4.32`)
+- Layer 2: `version:` field in `SKILL.md` frontmatter (`0.4.32`)
 - Layer 3: git tag on the starter repo (`v0.3.0`), force-pushed by CI (from Phase 6)
 - Layer 4: `framework_version` field in `.ascent-meta.json`
 

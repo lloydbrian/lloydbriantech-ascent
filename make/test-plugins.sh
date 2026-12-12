@@ -40,7 +40,7 @@
 #       marketplace's allowCrossMarketplaceDependenciesOn (without it the plugin
 #       installs but fails to load; ADR-012)
 #   T13 the ownership registry docs/framework/OWNERSHIP.md matches the
-#       repository (ADR-015): T13.1-T13.11 from make/check-ownership.sh, one
+#       repository (ADR-015): T13.1-T13.12 from make/check-ownership.sh, one
 #       result each, and T13.0 runs that checker's own fixture tests
 #       (tests/meta/test-check-ownership.sh)
 #   T14 the fast-mode self-test (ADR-018, ADR-029): tests/meta/test-gate-fast.sh runs
@@ -406,6 +406,15 @@ for p in $PLUGINS; do
   for sc in "$ROOT/plugins/$p"/scripts/*; do
     [ -f "$sc" ] || continue
     grep -qF "$(basename "$sc")" $TESTS 2>/dev/null || problems="$problems scripts/$(basename "$sc") is not exercised by any test;"
+  done
+  # Load-proof pipes (v0.4.32): no process substitution, which needs /dev/fd or a named pipe,
+  # and no `| head`, which leaves the writer on a closed pipe; under set -e and pipefail either
+  # can end a script before its summary, and neither fails on an idle machine, so the source is
+  # read. Commented lines are skipped. Use a here-string, a temporary file or awk 'NR <= n'.
+  for sc in "$ROOT/plugins/$p"/scripts/*.sh "$ROOT/plugins/$p"/scripts/lib/*.sh "$ROOT/plugins/$p"/hooks/*.sh; do
+    [ -f "$sc" ] || continue
+    risky=$(grep -nE '< <\(|\| *head( |$)' "$sc" | awk -F: '$2 !~ /^[ \t]*#/ { printf "%s%s", (n++ ? "," : ""), $1 }' || true)
+    [ -z "$risky" ] || problems="$problems ${sc#"$ROOT/plugins/$p/"} uses a process substitution or | head (line $risky);"
   done
   if [ "$FAST" = 1 ] && [ -n "${ASCENT_T11_FIRST:-}" ]; then
     # Tests that name the edited path run first, then those that name its file name

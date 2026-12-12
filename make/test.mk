@@ -16,8 +16,8 @@ test-skills:  ## TEST: Render the template and run all 28 embedded-skill tests
 # one in the operator's shell must not change what runs.
 mutant_arg = $(if $(filter command line,$(origin $(1))),$($(1)))
 
-test-mutants:  ## TEST: Negative controls — every named mutant must be killed (ADR-008); GROUP=<group>, MODE=full, JOBS=<n> (ADR-018), IDS="<id> ..." (ADR-023), TIMES=<file>, CACHE=<dir> (ADR-025)
-	@ASCENT_MUTANT_GROUP="$(GROUP)" ASCENT_MUTANT_MODE="$(call mutant_arg,MODE)" ASCENT_MUTANT_JOBS="$(call mutant_arg,JOBS)" ASCENT_MUTANT_IDS="$(call mutant_arg,IDS)" ASCENT_MUTANT_TIMES="$(call mutant_arg,TIMES)" ASCENT_MUTANT_CACHE="$(call mutant_arg,CACHE)" bash make/test-mutants.sh
+test-mutants:  ## TEST: Negative controls — every named mutant must be killed (ADR-008); GROUP=<group>, MODE=full, JOBS=<n> (ADR-018), IDS="<id> ..." (ADR-023), TIMES=<file>, CACHE=<dir> (ADR-025), ANCHORS=1 (every control's edit applies, no gate run)
+	@ASCENT_MUTANT_GROUP="$(GROUP)" ASCENT_MUTANT_MODE="$(call mutant_arg,MODE)" ASCENT_MUTANT_JOBS="$(call mutant_arg,JOBS)" ASCENT_MUTANT_IDS="$(call mutant_arg,IDS)" ASCENT_MUTANT_TIMES="$(call mutant_arg,TIMES)" ASCENT_MUTANT_CACHE="$(call mutant_arg,CACHE)" bash make/test-mutants.sh $(if $(filter 1,$(call mutant_arg,ANCHORS)),--anchors)
 
 test-mutants-groups:  ## TEST: List the negative-control groups as JSON (one CI job per group)
 	@bash make/test-mutants.sh --groups-json

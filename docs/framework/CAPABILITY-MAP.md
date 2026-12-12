@@ -1,12 +1,12 @@
 # ASCENT capability map
 
-> What ASCENT can do today, what each plugin checks, and what comes next. Counts from the repository at v0.4.31. The ownership gate (`make ownership`, T13.11) checks every version and count on this page, and the figures in the README banner, against the repository.
+> What ASCENT can do today, what each plugin checks, and what comes next. Counts from the repository at v0.4.32. The ownership gate (`make ownership`, T13.11) checks every version and count on this page, and the figures in the README banner, against the repository.
 
 [At a glance](#at-a-glance) · [Plugins](#plugins) · [Parent skill](#parent-skill) · [Roadmap](#roadmap) · [Everything in one table](#everything-in-one-table)
 
 ## At a glance
 
-| **11**<br>plugins released | **55**<br>plugin skills, agents and hooks | **28**<br>skills in every scaffolded project | **81**<br>behavior-test suites | **2380**<br>negative controls | **35**<br>decision records |
+| **11**<br>plugins released | **55**<br>plugin skills, agents and hooks | **28**<br>skills in every scaffolded project | **81**<br>behavior-test suites | **2440**<br>negative controls | **36**<br>decision records |
 |:---:|:---:|:---:|:---:|:---:|:---:|
 
 Every behavior-test suite runs on macOS and Linux. A negative control breaks one rule on purpose, and a named test must catch it.
@@ -15,7 +15,7 @@ Every behavior-test suite runs on macOS and Linux. A negative control breaks one
 
 Install only what your repository needs. Each plugin works alone; one you skip leaves its review "unmeasured", never blocked. Every review is read-only, and every finding carries a plugin-qualified rule id such as `OPS-S3`.
 
-### `ascent-security` 0.6.1 · ✅ Released v0.4.30
+### `ascent-security` 0.6.2 · ✅ Released v0.4.32
 
 > "Any secrets committed? Are our dependencies safe? Is the running app hardened?"
 
@@ -25,7 +25,7 @@ Install only what your repository needs. Each plugin works alone; one you skip l
 - **Rules:** `SEC-D1`–`D10`, `SEC-E1`–`E3`, `SEC-L1`–`L13`, `SEC-R1`–`R3`, `SEC-T1`–`T5`, plus the security baselines
 - **Next:** authenticated checks and a trial of the scanners against a real target, when a project needs them
 
-### `ascent-delivery` 0.3.3 · ✅ Released v0.4.30
+### `ascent-delivery` 0.3.4 · ✅ Released v0.4.32
 
 > "Ship this change. Who accepted it?"
 
@@ -54,7 +54,7 @@ UX as four principles: functional, reliable, accessible, pleasant. Flows checked
 - **Skills:** `ux-review` · `flow-check` · `accessibility-audit` · `design-system-check` · `design-directions` · agent `ux-reviewer`
 - **Rules:** `UX-U1`–`U12`, `UX-H`, `UX-D`, `UX-F1`–`F7`, `UX-R1`–`R7`, `UX-P1`–`P4`
 
-### `ascent-ops` 0.4.0 · ✅ Released v0.4.29
+### `ascent-ops` 0.4.1 · ✅ Released v0.4.32
 
 > "Is this operable? Can we restore?"
 
@@ -73,7 +73,7 @@ Which test types exist and whether CI runs them, boundaries no test reaches, acc
 - **Rules:** `QA-I1`–`I5`, `QA-T1`–`T4`, `QA-H1`–`H4`, `QA-L1`–`L5`, `QA-M1`–`M4`
 - **Next:** more languages, and Gatling and JMeter, when a trial needs them
 
-### `ascent-adr` 0.1.3 · ✅ Released v0.4.30
+### `ascent-adr` 0.1.4 · ✅ Released v0.4.32
 
 > "Do our ADRs conform? Write an ADR for this. Does the code still follow our decisions?"
 
@@ -83,7 +83,7 @@ ADRs written in the repository's own format (ASCENT, Nygard and adr-tools, MADR)
 - **Rules:** `DEC-S1`–`S8`, `DEC-C1`–`C3`
 - **Next:** constraints proposed from more ADR formats, when a trial needs them
 
-### `ascent-session` 0.1.0 · ✅ Released v0.4.23
+### `ascent-session` 0.1.1 · ✅ Released v0.4.32
 
 > "Where did we leave off? Capture the session. Write a handoff."
 
@@ -92,7 +92,7 @@ Sessions resumed from the project's own records with every claim cited to its li
 - **Skills:** `session-resume` · `session-capture` · `handoff`
 - **Rules:** `SES-S1`–`S6`
 
-### `ascent-docs` 0.1.2 · ✅ Released v0.4.27
+### `ascent-docs` 0.1.3 · ✅ Released v0.4.32
 
 > "Are our docs current? Do they still match the code? Onboard me."
 
@@ -101,7 +101,7 @@ Documents reachable from the README and each persona's entry point within a clic
 - **Skills:** `docs-review` · `doc-drift` · `doc-stub` · `onboard` · agent `docs-reviewer`
 - **Rules:** `DOC-L1`–`L5`, `DOC-P1`–`P4`, `DOC-R1`–`R6`
 
-### `ascent-governance` 0.3.3 · ✅ Released v0.4.31
+### `ascent-governance` 0.3.4 · ✅ Released v0.4.32
 
 > "Are we ready for prod? Which reviews are due? Draft the launch record."
 
@@ -111,7 +111,7 @@ One answer for one environment at a time (local, beta, prod, or your own ladder)
 - **Rules:** `GOV-S1`–`S2`, `GOV-L1`–`L5`, `GOV-W1`–`W4`, `GOV-R1`–`R4`, `GOV-A1`–`A5`
 - **Next:** more than one approver per launch, when a project needs it
 
-### `ascent-ai` 0.1.1 · ✅ Released v0.4.28
+### `ascent-ai` 0.1.2 · ✅ Released v0.4.32
 
 > "Should this be an agent? Do our evals prove it works? What does it cost per task?"
 
@@ -130,9 +130,11 @@ AI applications that earn their place. A design skill recommends the least auton
 | When | What | Status |
 |---|---|---|
 | v0.1 – v0.4.1 | Phases 0–3: foundation, parent skill, template assets, embedded skills | ✅ Done |
-| v0.4.2 – v0.4.31 | Eleven plugins, an ownership registry, a hardened gate, CI that runs what a change can affect, acceptance sign-off, faster local verification and faster negative controls, live security testing and a threat model, decision records, session continuity and documentation, launch readiness and auditability, the AI lifecycle and a code reviewer, and this map | ✅ Done |
-| Phases 4–7 | Scaffolding scripts, eval harness, starter repository, first production project | Awaiting go-signal |
-| plugin roadmap | `ascent-node-stack` after Phase 5, scoped when it starts | Planned |
+| v0.4.2 – v0.4.32 | Eleven plugins, an ownership registry, a hardened gate, CI that runs what a change can affect, acceptance sign-off, faster local verification and faster negative controls, live security testing and a threat model, decision records, session continuity and documentation, launch readiness and auditability, the AI lifecycle and a code reviewer, and this map | ✅ Done |
+| Phase 4 | Scaffolding scripts | 🔄 In progress |
+| Phase 5 | Eval harness | 🗓️ Next |
+| Phases 6–7 | Starter repository, first production project | 🗓️ Planned |
+| plugin roadmap | `ascent-node-stack` after Phase 5, scoped when it starts | 🗓️ Planned |
 
 Details and exit criteria: [ROADMAP.md](ROADMAP.md). Every change: [CHANGELOG.md](../../CHANGELOG.md).
 
@@ -140,15 +142,15 @@ Details and exit criteria: [ROADMAP.md](ROADMAP.md). Every change: [CHANGELOG.md
 
 | Component | Kind | Version | Status | Since |
 |---|---|---|---|---|
-| `ascent-security` | Plugin · 6 skills, 1 agent | 0.6.1 | ✅ Released | v0.4.2 · dependencies in v0.4.9 · live testing in v0.4.22 · `.env` check in v0.4.24 · red-team results in v0.4.27 · fixes in v0.4.28 · app-security standards in v0.4.29 · fixes in v0.4.30 |
-| `ascent-delivery` | Plugin · 1 skill, 2 agents, 1 hook | 0.3.3 | ✅ Released | v0.4.3 · acceptance in v0.4.20 · lenses in v0.4.23 · launch evidence in v0.4.24 · code reviewer in v0.4.27 · project runners in v0.4.28 · security lens questions in v0.4.29 · hatch and pdm publish in v0.4.30 |
+| `ascent-security` | Plugin · 6 skills, 1 agent | 0.6.2 | ✅ Released | v0.4.2 · dependencies in v0.4.9 · live testing in v0.4.22 · `.env` check in v0.4.24 · red-team results in v0.4.27 · fixes in v0.4.28 · app-security standards in v0.4.29 · fixes in v0.4.30 |
+| `ascent-delivery` | Plugin · 1 skill, 2 agents, 1 hook | 0.3.4 | ✅ Released | v0.4.3 · acceptance in v0.4.20 · lenses in v0.4.23 · launch evidence in v0.4.24 · code reviewer in v0.4.27 · project runners in v0.4.28 · security lens questions in v0.4.29 · hatch and pdm publish in v0.4.30 |
 | `ascent-architecture` | Plugin · 4 skills, 1 agent | 0.2.4 | ✅ Released | v0.4.4 · bot-protection cost in v0.4.29 |
 | `ascent-ux` | Plugin · 5 skills, 1 agent | 0.3.3 | ✅ Released | v0.4.5 · flows in v0.4.15 |
-| `ascent-ops` | Plugin · 5 skills, 1 agent | 0.4.0 | ✅ Released | v0.4.6 · drills in v0.4.12 · encryption at rest in v0.4.29 |
+| `ascent-ops` | Plugin · 5 skills, 1 agent | 0.4.1 | ✅ Released | v0.4.6 · drills in v0.4.12 · encryption at rest in v0.4.29 |
 | `ascent-quality` | Plugin · 4 skills, 1 agent | 0.2.2 | ✅ Released | v0.4.11 · evidence in v0.4.13 |
-| `ascent-adr` | Plugin · 3 skills, 1 agent | 0.1.3 | ✅ Released | v0.4.23 · load-proof drift check in v0.4.30 |
-| `ascent-session` | Plugin · 3 skills | 0.1.0 | ✅ Released | v0.4.23 |
-| `ascent-docs` | Plugin · 4 skills, 1 agent | 0.1.2 | ✅ Released | v0.4.23 |
-| `ascent-governance` | Plugin · 3 skills, 1 agent | 0.3.3 | ✅ Released | v0.4.24 · conditions for Medium and Low failures in v0.4.25 · crashes rated as crashes in v0.4.26 · AI risk tier in v0.4.27 · fixes in v0.4.28 · fixes in v0.4.30 · adapter controls narrowed in v0.4.31 |
-| `ascent-ai` | Plugin · 5 skills, 1 agent | 0.1.1 | ✅ Released | v0.4.27 · unsigned tier records in v0.4.28 |
-| `lloydbriantech-ascent` | Parent skill · 9 roles, 28 embedded skills | 0.4.31 | ✅ Released | Phase 3, v0.4.0 |
+| `ascent-adr` | Plugin · 3 skills, 1 agent | 0.1.4 | ✅ Released | v0.4.23 · load-proof drift check in v0.4.30 |
+| `ascent-session` | Plugin · 3 skills | 0.1.1 | ✅ Released | v0.4.23 |
+| `ascent-docs` | Plugin · 4 skills, 1 agent | 0.1.3 | ✅ Released | v0.4.23 |
+| `ascent-governance` | Plugin · 3 skills, 1 agent | 0.3.4 | ✅ Released | v0.4.24 · conditions for Medium and Low failures in v0.4.25 · crashes rated as crashes in v0.4.26 · AI risk tier in v0.4.27 · fixes in v0.4.28 · fixes in v0.4.30 · adapter controls narrowed in v0.4.31 |
+| `ascent-ai` | Plugin · 5 skills, 1 agent | 0.1.2 | ✅ Released | v0.4.27 · unsigned tier records in v0.4.28 |
+| `lloydbriantech-ascent` | Parent skill · 9 roles, 28 embedded skills | 0.4.32 | ✅ Released | Phase 3, v0.4.0 |

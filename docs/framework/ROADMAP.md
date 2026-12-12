@@ -2,7 +2,23 @@
 
 The phase plan from v0.1-alpha to v1.0. Each phase has explicit exit criteria. No phase begins without the literal "Proceed with Phase N" signal; the framework dogfoods its own phase-delivery discipline.
 
-**Current state:** v0.4.31 (the adapters control group split in three and scoped to what a change can break, ADR-035; `ascent-governance` 0.3.3), December 4, 2026; v0.4.30 fixed CI reliability and the four v0.4.28 minors, and v0.4.29 trimmed the app-security standards (ADR-034). Next: Phase 4 (which awaits its go-signal), Phase 5 and `ascent-node-stack`. What ASCENT can do today, plugin by plugin: [CAPABILITY-MAP.md](CAPABILITY-MAP.md).
+**Current state:** v0.4.32 (the deferred minors, and the anchor check and the hook's ask answer, ADR-036), December 7, 2026; v0.4.31 split and scoped the adapters control group (ADR-035). Phase 4 received its go-signal on December 6, 2026; Phase 5 follows it. Then `ascent-node-stack`. What ASCENT can do today, plugin by plugin: [CAPABILITY-MAP.md](CAPABILITY-MAP.md).
+
+## At a glance
+
+| Stage | What it gives you | Status |
+|---|---|---|
+| Phases 0–3 (v0.1–v0.4.1) | The foundation: the rules, the parent skill, a complete project template, and 28 skills built into every project | ✅ Done |
+| Plugins (v0.4.2–v0.4.32) | Eleven plugins that work in any repository: security, delivery, architecture, accessibility and UX, operations, testing quality, decision records, sessions, documentation, launch readiness and AI | ✅ Released |
+| Phase 4 (v0.5.0) | Scripts that create, update and convert projects the same way every time, show every change first, and never overwrite your files | 🔄 In progress |
+| Phase 5 (v0.6.0) | Automated tests that prove the scripts and the skill produce working projects, with an optional check you run with Claude | 🗓️ Next |
+| `ascent-node-stack` | A plugin for Node.js projects | 🗓️ After Phase 5 |
+| Phase 6 | A GitHub template repository, so a new project starts with one click | 🗓️ Planned |
+| Phase 7 (v1.0) | The first production project built with ASCENT | 🗓️ Planned |
+
+✅ done or released · 🔄 in progress · 🗓️ planned
+
+Each phase below has its exit criteria, and starts only on its go-signal. Each release's record follows, newest first.
 
 ## Plugin roadmap
 
@@ -300,6 +316,14 @@ v0.4.24's governance controls were more than half of CI's macOS control time, an
 
 Three gaps found during v0.4.25 ([ADR-030](DECISIONS/ADR-030-exit-2-usage-errors-and-test-only-variables.md)). `ascent-governance` 0.2.1 reads a floor checker's exit 2 as a usage error, `GOV-S2` Medium, only when its first line is the checker's own message. awk and bash also exit 2 when they fail, and that is now a checker that stopped without finishing: `GOV-L1` High, NO-GO. A behavior test runs every checker the adapter table names with an unknown option, and with a bad value for each of its options, so a checker added later is held to the rule. The harness refuses `MUTANT_FAULT` from the environment and outside its own group, as it refuses `MUTANT_FULL`. The weekly full-mode run's red macOS jobs on 2 and 16 November were never started by GitHub, and the workflow now says so, with the command that reruns only those jobs. Measured on 2026-11-22 and 23, full mode needs up to about 100 minutes for a group on macOS, and about 147 for the harness group, whose controls each rerun the whole gate, so control jobs get 150 minutes and the harness group 240; a full-mode run on `main` after each tag reports every job's time. The roadmap's current state is set at release, and the release runbook checks it.
 
+### v0.4.32: The deferred minors, and the lessons of v0.4.31 as checks
+
+**Status:** ✅ Complete (December 7, 2026)
+
+The 14 minors deferred from v0.4.29–v0.4.31, each with a test seen failing first, and the lessons of PR #85's first CI run turned into checks ([ADR-036](DECISIONS/ADR-036-ask-for-release-scripts-and-check-anchors-first.md)). `make test-mutants ANCHORS=1` applies every negative control's edit with the platform's own sed and fails on one that changes nothing: about 35 seconds for all of them, on every pull request on Linux and macOS and before each control job. The operator-boundary hook asks, with the reason, before a release-like project script it cannot see into (`npm run deploy`, `hatch run publish`). OPS-S11 fails a reference to a parameter whose default is false. Three security-audit false positives and a missed 303 redirect are fixed. The plugin gate reads every plugin's scripts for process substitutions and `| head`, and the twenty that remained are rewritten.
+
+---
+
 ### v0.4.31: The adapters control group, split and scoped
 
 **Status:** ✅ Complete (December 4, 2026)
@@ -344,7 +368,7 @@ The five actions of the 2026-11-22 AI-lifecycle review, in one release so CI run
 
 **Goal:** Ship the executable scripts that perform scaffold, enhance, and migrate operations. Until this phase, the skill describes what to do; in this phase, it actually does it.
 
-**Status:** ⏸️ Awaiting signal
+**Status:** 🔄 Go-signal received December 6, 2026; scoping and ADR drafts await approval
 
 **Exit criteria:**
 

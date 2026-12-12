@@ -180,7 +180,7 @@ fi
 CNAME="${CONTRACT:-}"; case "$CNAME" in "$PWD"/*) CNAME="${CNAME#"$PWD"/}" ;; esac
 UNREADABLE=""
 if [ -n "$CONTRACT" ]; then
-  awk -f "$LIB/contract.awk" "$CONTRACT" > "$T/c.tsv" 2> "$T/c.err" || { UNREADABLE=$(sed 's/^contract.awk: //' "$T/c.err" | head -1); : > "$T/c.tsv"; }
+  awk -f "$LIB/contract.awk" "$CONTRACT" > "$T/c.tsv" 2> "$T/c.err" || { UNREADABLE=$(awk 'NR == 1 { sub(/^contract\.awk: /, ""); print }' "$T/c.err"); : > "$T/c.tsv"; }
 fi
 cget()  { awk -F '\t' -v k="$1" '$1 == k { print $2; exit }' "$T/c.tsv"; }
 clist() { awk -F '\t' -v k="$1" 'index($1, k "[") == 1 && substr($1, length(k) + 2) ~ /^[0-9]+\]$/ { print $2 }' "$T/c.tsv"; }
@@ -189,7 +189,7 @@ chas()  { awk -F '\t' -v k="$1" 'index($1, k) == 1 { f = 1 } END { exit !f }' "$
 
 # --- the ladder -------------------------------------------------------------
 # a name is letters, digits, "-" and "_": it is part of a file name and of a contract key
-BADENV=$(clist governance.environments | grep -Ev '^[A-Za-z0-9][A-Za-z0-9_-]*$' | head -1 || true)
+BADENV=$(clist governance.environments | grep -Ev '^[A-Za-z0-9][A-Za-z0-9_-]*$' | awk 'NR == 1' || true)
 if [ -n "$BADENV" ]; then
   ENVNAME="${ENVNAME:--}"
   item setup GOV-S1 fail High "${CONTRACT:-the contract}" "governance.environments names '$BADENV'; an environment's name is letters, digits, - and _ (it is part of each launch record's file name)"
@@ -217,9 +217,9 @@ if [ "$(rank "$MATURITY")" -eq 0 ]; then
   if [ -z "$CONTRACT" ]; then MSRC="no contract"
   else
     MSRC="no maturity_target in $CNAME"; best=9
-    while IFS="$TAB" read -r k v _; do
+    while IFS="$TAB" read -r k v _; do [ -n "$k" ] || continue
       r=$(rank "$v"); [ "$r" -gt 0 ] && [ "$r" -lt "$best" ] && { best=$r; MATURITY="$v"; MSRC="$k, the most lenient"; }
-    done < <(awk -F '\t' '$1 ~ /^[a-z_-]+\.maturity_target$/' "$T/c.tsv")
+    done <<< "$(awk -F '\t' '$1 ~ /^[a-z_-]+\.maturity_target$/' "$T/c.tsv")"
   fi
 fi
 
@@ -238,14 +238,14 @@ find_checker() {  # PLUGIN SCRIPT: prints the checker's path
 # folder (detect-ai.sh names it). detect-ai.sh also names
 # AI code outside every declared application's root (GOV-A1)
 APPROOTS=(); IMPLICIT=""; : > "$T/detect"
-while IFS="$TAB" read -r n r; do [ -n "$n" ] && [ -n "$r" ] && APPROOTS+=(--app "$n=$r"); done < <(awk -F '\t' '
+while IFS="$TAB" read -r n r; do [ -n "$n" ] && [ -n "$r" ] && APPROOTS+=(--app "$n=$r"); done <<< "$(awk -F '\t' '
   $1 ~ /^ai\.applications\[[0-9]+\]\.(name|root)$/ { m = $1; sub(/^ai\.applications\[/, "", m); f = m; sub(/\].*$/, "", m); sub(/^[0-9]+\]\./, "", f); V[m, f] = $2; if (!(m in S)) { S[m] = 1; O[++n] = m } }
-  END { for (i = 1; i <= n; i++) print V[O[i], "name"] "\t" V[O[i], "root"] }' "$T/c.tsv")
+  END { for (i = 1; i <= n; i++) print V[O[i], "name"] "\t" V[O[i], "root"] }' "$T/c.tsv")"
 if DETECT=$(find_checker ascent-ai detect-ai); then
   bash "$DETECT" ${APPROOTS[@]+"${APPROOTS[@]}"} . > "$T/detect" 2>/dev/null </dev/null || : > "$T/detect"
 fi
 if ! chas ai.applications[ && grep -q "^app$TAB" "$T/detect"; then
-  IFS="$TAB" read -r _ IMPLICIT _ < <(grep -m1 "^app$TAB" "$T/detect")
+  IFS="$TAB" read -r _ IMPLICIT _ <<< "$(grep -m1 "^app$TAB" "$T/detect")"
   printf 'ai.applications[0].name\t%s\t0\nai.applications[0].root\t.\t0\n' "$IMPLICIT" >> "$T/c.tsv"
 fi
 HAS_AI=0; chas ai.applications[ && HAS_AI=1
@@ -254,7 +254,7 @@ HAS_AI=0; chas ai.applications[ && HAS_AI=1
 : > "$T/floor.tsv"
 has_file() {  # NAME-PATTERN...: a file with one of these names, outside dependency and build folders
   local args=() p; for p in "$@"; do [ "${#args[@]}" -eq 0 ] || args+=(-o); args+=(-name "$p"); done
-  [ -n "$(find . \( -name node_modules -o -name .git -o -name vendor -o -name dist -o -name build -o -name .venv -o -name target \) -prune -o -type f \( "${args[@]}" \) -print 2>/dev/null | head -1)" ]
+  [ -n "$(find . \( -name node_modules -o -name .git -o -name vendor -o -name dist -o -name build -o -name .venv -o -name target \) -prune -o -type f \( "${args[@]}" \) -print -quit 2>/dev/null)" ]
 }
 adr_dir() { local d; d=$(cget decisions.dir); for d in "$d" docs/adr docs/decisions docs/architecture/decisions docs/framework/DECISIONS doc/adr; do [ -n "$d" ] && [ -d "$d" ] && { printf '%s' "${d%/}"; return 0; }; done; return 1; }
 shows() {  # whether the repository shows the signal an item's plugin checks
@@ -290,8 +290,8 @@ S1=0
 # every key of the section is one this version reads, with the kind of value it
 # expects: a key that is not read would change the floor in silence
 while IFS="$TAB" read -r ln why; do
-  S1=1; item setup GOV-S1 fail High "$CNAME:$ln" "$why"
-done < <(awk -F '\t' '
+  [ -n "$ln" ] || continue; S1=1; item setup GOV-S1 fail High "$CNAME:$ln" "$why"
+done <<< "$(awk -F '\t' '
   $1 != "governance" && index($1, "governance.") != 1 { next }
   { k = $1; v = $2; why = ""; q = "\047"
     if (k == "governance") why = "is " q v q "; the section is a map of keys"
@@ -305,7 +305,7 @@ done < <(awk -F '\t' '
     else if (k == "governance.environments" || k == "governance.approvers" || k == "governance.waivers" || k ~ /^governance\.floors\.[^.[]+\.checks$/) why = "is " q v q "; it is a list ([a, b], or one item to a line)"
     else if (k ~ /^governance\.floors\.[^.[]+\.reviews/) why = "is not a map of each review and the most days it may be old ({ sec-posture: 30 })"
     else why = "is not a key this version of ascent-governance reads; a key that is not read would change the floor in silence (see references/contract-template.yml)"
-    if (why != "") printf "%s\t%s %s\n", $3, k, why }' "$T/c.tsv")
+    if (why != "") printf "%s\t%s %s\n", $3, k, why }' "$T/c.tsv")"
 if chas governance.floors.; then
   FSRC="governance.floors"
   for e in $(ckeys governance.floors); do
@@ -316,7 +316,7 @@ if chas governance.floors.; then
       [ -n "$c" ] || continue
       if printf '%s\n' "$c" | grep -Eq '^[a-z0-9][a-z0-9-]*/[a-z0-9][a-z0-9-]*$'; then printf 'check\t%s\t%s\n' "$c" "$e" >> "$T/floor.tsv"
       else S1=1; item setup GOV-S1 fail High "$CNAME" "governance.floors.$e.checks names '$c'; a check is <plugin>/<script>, for example ascent-docs/check-docs"; fi
-    done < <(clist "governance.floors.$e.checks")
+    done <<< "$(clist "governance.floors.$e.checks")"
     for r in $(ckeys "governance.floors.$e.reviews"); do
       a=$(cget "governance.floors.$e.reviews.$r")
       if printf '%s\n' "$a" | grep -Eq '^[1-9][0-9]*$'; then printf 'review\t%s\t%s\t%s\n' "$r" "$a" "$e" >> "$T/floor.tsv"
@@ -357,7 +357,7 @@ adapt() {  # CHECK [ITEM]: fills ARGS, INPUTS, EACH_DIR, UNSET, NITEMS and ADAPT
       I) NITEMS="$a" ;;
       E) ADAPT_ERR=1; item check GOV-S2 fail Medium "$1" "$a" ;;
     esac
-  done < <(awk -F '\t' -v check="$1" -v item="${2:-}" -v envname="$ENVNAME" -v toprung="$TOPRUNG" -v today="$TODAY" -v nogit="$NOGIT" -v skipopt="${ADAPT_SKIP:-}" -f "$LIB/adapt.awk" "$T/c.tsv" "$LIB/adapters.tsv")
+  done <<< "$(awk -F '\t' -v check="$1" -v item="${2:-}" -v envname="$ENVNAME" -v toprung="$TOPRUNG" -v today="$TODAY" -v nogit="$NOGIT" -v skipopt="${ADAPT_SKIP:-}" -f "$LIB/adapt.awk" "$T/c.tsv" "$LIB/adapters.tsv")"
   return $found
 }
 LAUNCH_DIR=$(cget governance.launch_dir); LAUNCH_DIR="${LAUNCH_DIR:-docs/governance/launches/}"; LAUNCH_DIR="${LAUNCH_DIR%/}"; LAUNCH_DIR="${LAUNCH_DIR#./}"
@@ -433,7 +433,7 @@ launch_fields() {  # RECORD: prints verdict<TAB>signer<TAB>date, "-" for one tha
           printf "%s\t%s\t%s\n", (v == "" ? "-" : v), (named ? s : "-"), (d == "" ? "-" : d) }' "$1"
 }
 signed() {  # RECORD: whether a person signed it: a name, a real date not after today, and a verdict that is not NO-GO
-  local v s d; IFS="$TAB" read -r v s d < <(launch_fields "$1")
+  local v s d; IFS="$TAB" read -r v s d <<< "$(launch_fields "$1")"
   [ "$s" != - ] && { [ "$v" = GO ] || [ "$v" = "GO WITH CONDITIONS" ]; } && realdate "$d" && [ ! "$d" \> "$TODAY" ] && SIGNED_ON="$d"
 }
 record_commit() { awk 'NR <= 6 && match($0, / commit [0-9a-f]+/) { print substr($0, RSTART + 8, RLENGTH - 8); exit }' "$1"; }
@@ -565,7 +565,7 @@ run_items() {  # CHECK CHECKER SCRIPT: the checker once for each AI application,
 # a tier-record folder GOV-S1 rejects (outside the repository) reaches no checker; the
 # checkers then run at tier 3, the strictest
 ADAPT_SKIP=""; if outside_repo "$(cget governance.ai_tier_dir)"; then ADAPT_SKIP=--tier-record; fi
-while IFS="$TAB" read -r kind name rung rest; do
+while IFS="$TAB" read -r kind name _ rest; do
   [ "$kind" = check ] || continue
   grep -qxF -- "$name" "$T/seen" && continue
   echo "$name" >> "$T/seen"
@@ -601,7 +601,7 @@ if grep -q "^signoff$TAB" "$T/floor.tsv"; then
     if [ -z "$NEWEST" ]; then
       item launch GOV-L3 fail High "$LAUNCH_DIR" "no launch record for $ENVNAME ($LAUNCH_DIR/<date>-$ENVNAME.md): ask launch-readiness for one, or run check-audit.sh --env $ENVNAME --record $LAUNCH_DIR/$TODAY-$ENVNAME.md, then a person signs it"
     else
-      IFS="$TAB" read -r lv ls ld < <(launch_fields "$NEWEST"); why=""
+      IFS="$TAB" read -r lv ls ld <<< "$(launch_fields "$NEWEST")"; why=""
       if [ "$lv" = - ]; then why="it has no verdict (**Verdict:**)"
       elif [ "$lv" = NO-GO ]; then why="its verdict is NO-GO; a NO-GO is not launched, signed or not"
       elif [ "$lv" != GO ] && [ "$lv" != "GO WITH CONDITIONS" ]; then why="its verdict '$lv' is not GO or GO WITH CONDITIONS"
@@ -703,14 +703,14 @@ if grep -q "^review$TAB" "$T/floor.tsv"; then
     if [ -s "$T/lost1" ]; then
       while IFS="$TAB" read -r c d name rest; do
         item review GOV-R4 fail Medium "$REVIEW_LOG" "a row of the review log was removed or changed in $c: $name of $d; rows are only added, so a review that was recorded stays on record"
-      done < <(head -5 "$T/lost1")
+      done <<< "$(awk 'NR <= 5' "$T/lost1")"
       n=$(wc -l < "$T/lost1" | tr -d ' '); [ "$n" -le 5 ] || item review GOV-R4 fail Medium "$REVIEW_LOG" "$((n - 5)) more row(s) of the review log were removed or changed"
     else item setup GOV-R4 pass - "$REVIEW_LOG" "no row of the review log was removed or changed in its history$R4SINCE ($(wc -l < "$T/revs" | tr -d ' ') version(s))"; fi
   fi
 fi
 
 # --- the launch record --------------------------------------------------------
-VERSION=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$ROOT/.claude-plugin/plugin.json" 2>/dev/null | head -1)
+VERSION=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$ROOT/.claude-plugin/plugin.json" 2>/dev/null | awk 'NR == 1')
 markdown() {  # SIGN COMMIT: the result as the launch record's Markdown
   awk -F '\t' -v fmt=md -v sign="$1" -v project="$(basename "$PWD")" -v env="$ENVNAME" -v date="$TODAY" -v commit="$2" \
     -v maturity="$MATURITY" -v msrc="$MSRC" -v version="${VERSION:-unknown}" -f "$LIB/render.awk" "$T/items.tsv"

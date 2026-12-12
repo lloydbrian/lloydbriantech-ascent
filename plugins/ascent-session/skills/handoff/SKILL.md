@@ -10,7 +10,7 @@ description: >-
   (how to build, test and release, and the rules the team keeps), every item
   cited to its source; shows it and writes it only after approval. Never
   commits.
-version: 0.1.0
+version: 0.1.1
 allowed-tools: Read, Grep, Glob, Bash(git ls-files:*), Bash(git log:*)
 ---
 

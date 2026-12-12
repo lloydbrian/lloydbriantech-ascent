@@ -9,7 +9,7 @@ description: >-
   threats to each, with a mitigation in code or an accepted ADR, and checks
   it (SEC-T1–T4). Writes only that file, with surgical edits; a person
   reviews and dates it.
-version: 0.6.1
+version: 0.6.2
 allowed-tools: Read, Grep, Glob, Bash(git ls-files:*), Bash(git log:*)
 ---
 

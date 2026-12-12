@@ -9,7 +9,7 @@ description: >-
   the design, evidence and runtime checks with the ai: contract section's
   values, reads what the scripts cannot judge, and names the next skill.
   Read-only; never runs a model, an eval or a network call.
-version: 0.1.1
+version: 0.1.2
 allowed-tools: Read, Grep, Glob, Bash(git log:*)
 ---
 

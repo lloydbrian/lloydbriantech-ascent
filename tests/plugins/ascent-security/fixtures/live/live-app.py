@@ -13,6 +13,7 @@ three behaviours:
   redirect    every request answers 308 to https:// on 127.0.0.1 (the plain-HTTP
               listener of an https target)
   redirect-http  every request answers 301 to http:// on another host
+  redirect-303   every request answers 303 to https:// on 127.0.0.1
 Hardened sets a session cookie with HttpOnly, Secure and SameSite, a theme cookie and
 a CSRF cookie scripts must read (no HttpOnly);
 vulnerable sets both with no flags. The login endpoint answers 401, and in hardened
@@ -67,6 +68,8 @@ class Handler(BaseHTTPRequestHandler):
         p = self.path
         if MODE == "redirect":
             return self.send(308, b"", extra=[("Location", "https://127.0.0.1" + p)])
+        if MODE == "redirect-303":
+            return self.send(303, b"", extra=[("Location", "https://127.0.0.1" + p)])
         if MODE == "redirect-http":
             return self.send(301, b"", extra=[("Location", "http://www.example.invalid" + p)])
         if MODE == "vulnerable":

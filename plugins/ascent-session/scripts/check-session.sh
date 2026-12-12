@@ -108,7 +108,7 @@ if [ -z "$NOGIT" ] && [ -f "$MEM" ] && git ls-files --error-unmatch -- "$MEM" >/
       h=$(git rev-parse --short HEAD)
       comm -23 "$T/prev" "$T/cur" | while IFS= read -r e; do printf '%s\t%s\n' "$h" "$e"; done >> "$T/lost"
     fi
-    [ -f "$T/lost" ] && LOST=$(awk -F'\t' '!seen[$2 FS $3]++' "$T/lost" | head -10)
+    [ -f "$T/lost" ] && LOST=$(awk -F'\t' '!seen[$2 FS $3]++ && ++n <= 10' "$T/lost")
   fi
 fi
 

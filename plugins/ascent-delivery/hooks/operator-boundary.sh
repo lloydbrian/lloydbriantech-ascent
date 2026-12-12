@@ -9,7 +9,10 @@
 # Input:  the PreToolUse JSON on stdin ({"tool_name":"Bash","cwd":…,
 #         "tool_input":{"command":…}}, or an MCP tool's, "tool_name":"mcp__<server>__<action>").
 # Output: exit 0 = allow; exit 2 = block, with the reason on stderr (Claude Code
-#         shows it to Claude); exit 1 = hook error, non-blocking, reported on stderr.
+#         shows it to Claude); exit 0 with a PreToolUse "ask" decision as JSON on
+#         stdout = a permission prompt for the operator, with the reason (0.3.4: a
+#         release-like project script the hook cannot see into); exit 1 = hook error,
+#         non-blocking, reported on stderr.
 #
 # What is analysed: every simple command in the line — split on ; && || | & and
 # newlines, inside ( ) subshells, $( ) and `` substitutions (heredoc-aware),
@@ -364,6 +367,7 @@ function runner_opts(w) {
          (w == "pipenv") ? " --python " : (w == "hatch") ? " -e --env -p --project --data-dir --cache-dir --config " : ""
 }
 function strip(k,    w, g, j, ro, tl) {
+  RUNNER = ""
   for (g = 0; g < 32 && k <= SN; g++) {
     w = SW[k]
     if (w ~ /^[A-Za-z_][A-Za-z0-9_]*\+?=/) { k++; continue }
@@ -413,7 +417,7 @@ function strip(k,    w, g, j, ro, tl) {
     # and pipenv [options] run, hatch [options] run|env run [env:]command; the runner's own
     # options and run's options are skipped (those that take a value, two words)
     if (has(" uv poetry pdm pipenv hatch ", w)) {
-      ro = runner_opts(w)
+      ro = runner_opts(w); RUNNER = w
       j = k + 1
       while (j <= SN && SW[j] ~ /^-/ && SW[j] != "--") { if (has(ro, SW[j])) j += 2; else j++ }
       if (SW[j] == "run") j++
@@ -539,7 +543,25 @@ function segment(    k, r) {
   if (NB ~ /^git-/ && has(GIT_WRITE, substr(NB, 5))) return gw(substr(NB, 5))
   if (NB == "gh") return gh_rule(k)
   r = deploy_rule(NB, k); if (r != "") return r
-  return paid_rule(NB, k)
+  r = paid_rule(NB, k); if (r != "") return r
+  r = ask_rule(NB, k); if (r != "" && ASKR == "") ASKR = r
+  return ""
+}
+
+# ---------- ask (0.3.4): a release-like project script the hook cannot see into ----------
+# `npm run deploy`, `yarn deploy`, `hatch run publish`: the script's commands live in
+# package.json or pyproject.toml, which the hook does not read. The operator gets a
+# permission prompt with the reason instead of a silent run. A block anywhere in the
+# line still wins.
+function relname(s) { return s ~ /^(publish|release|deploy|upload|ship)([-_:.][^ ]*)?$/ }
+function ask_rule(b, k,    n, v) {
+  if (RUNNER != "" && !has(" npm pnpm yarn bun ", b)) return relname(SW[k]) ? RUNNER " run " SW[k] : ""
+  if (!has(" npm pnpm yarn bun ", b)) return ""
+  npm_positionals(b, k, "")
+  if (has(" run run-script rum urn ", POS[1])) { v = POS[1] " "; n = POS[2] }
+  else if (b != "npm") { v = ""; n = POS[1] }
+  else return ""
+  return relname(n) ? b " " v n : ""
 }
 
 # ---------- git ----------
@@ -673,6 +695,19 @@ function gh_api(k,    j, w, m, fields, mut, gql) {
   return (m == "GET" || m == "HEAD") ? "" : "gh api -X " m " — a write through the GitHub API"
 }
 # ---------- deploys ----------
+# The npm family's positionals after the options that pick a package or a directory
+# (pnpm -F, yarn and bun --cwd, npm --prefix), with yarn's workspace prefixes removed:
+# `yarn workspace <name> <command>` and `yarn workspaces foreach [options] <command>`
+function npm_positionals(b, k, more,    j, n) {
+  positionals(k, " -w --workspace --prefix -C --dir -F --filter --cwd --registry --include --exclude --from -j --jobs " more)
+  n = 0
+  if (b == "yarn" && POS[1] == "workspace") n = 2
+  else if (b == "yarn" && POS[1] == "workspaces" && POS[2] == "foreach") n = 2
+  if (n == 0) return
+  for (j = 1; j + n <= NP; j++) POS[j] = POS[j + n]
+  NP -= n; if (NP < 0) NP = 0
+  for (j = NP + 1; j <= NP + 4 + n; j++) POS[j] = ""
+}
 function positionals(k, valopts,    j, w) {
   NP = 0
   for (j = k + 1; j <= SN; j++) {
@@ -802,7 +837,7 @@ function deploy_rule(b, k,    j) {
     return ""
   }
   if (has(" npm pnpm yarn bun ", b)) {
-    positionals(k, " -w --workspace --prefix -C --dir --filter --registry --tag --otp --access ")
+    npm_positionals(b, k, " --tag --otp --access ")
     if (has(" publish unpublish ", POS[1])) return dep(b " " POS[1])
     if (b == "yarn" && POS[1] == "npm" && POS[2] == "publish") return dep("yarn npm publish")
     return ""
@@ -949,12 +984,13 @@ BEGIN {
   if (TN != "" && TN != "Bash") { print "ALLOW"; exit 0 }
   if (!HAVECMD || CMD == "") { print "ALLOW"; exit 0 }
   load_contract()
-  QT = 1; Q[1] = CMD; qh = 1
+  ASKR = ""; QT = 1; Q[1] = CMD; qh = 1
   while (qh <= QT) {
     if (qh > 64) { print "BLOCK\tcommand nests too deeply to analyse — run it from the operator runbook"; exit 0 }
     r = check(Q[qh]); qh++
     if (r != "") { print "BLOCK\t" r; exit 0 }
   }
+  if (ASKR != "") { print "ASK\t" ASKR; exit 0 }
   print "ALLOW"
   exit 0
 }
@@ -963,6 +999,14 @@ AWK
 verdict=$(awk "$PROG") || verdict="ERROR"
 case "$verdict" in
   ALLOW) exit 0 ;;
+  ASK*)
+    # A permission prompt for the operator (Claude Code's PreToolUse "ask" decision), with
+    # the reason as one JSON string: control characters dropped, \ and " escaped.
+    reason=${verdict#ASK?}
+    msg="ascent-delivery operator boundary: \`$reason\` runs a project script whose commands this hook cannot see (package.json or pyproject.toml). Approve only if it does not publish, release or deploy; if it does, decline and put it in the operator runbook."
+    esc=$(printf '%s' "$msg" | tr -d '\000-\037' | sed 's/\\/\\\\/g; s/"/\\"/g')
+    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"%s"}}\n' "$esc"
+    exit 0 ;;
   BLOCK*)
     reason=${verdict#BLOCK?}
     {

@@ -78,7 +78,7 @@ Give each fallback reviewer the diff, the acceptance criteria, its prompt, and t
 
 ### Tests
 
-> Lens: tests. Map each acceptance criterion to a test, and list the criteria without one. Check that each new rule has a negative control that makes a named test fail. Look for tests that cannot fail (asserting on their own fixture, no assertion, platform-skip branches that pass), tests that grep documentation instead of exercising behavior, and flaky timing or ordering assumptions.
+> Lens: tests. Map each acceptance criterion to a test, and list the criteria without one. Check that each new rule has a negative control that makes a named test fail, on every platform CI runs: a control whose edit or failing test depends on GNU or BSD tools (sed, grep, awk) proves the rule on one platform only. Look for tests that cannot fail (asserting on their own fixture, no assertion, platform-skip branches that pass), tests that grep documentation instead of exercising behavior, and flaky timing or ordering assumptions.
 
 ### AI behavior
 

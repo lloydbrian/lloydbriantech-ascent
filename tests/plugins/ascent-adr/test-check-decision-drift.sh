@@ -137,5 +137,17 @@ AWKNAME=source
 risky=$(grep -nE '< <\(|\| *head( |$)' "$HERE"/../../../plugins/ascent-adr/scripts/*.sh "$HERE"/../../../plugins/ascent-adr/scripts/lib/*.sh 2>/dev/null | sed 's|.*/plugins/|plugins/|' || true)
 if [ -z "$risky" ]; then ok; else bad "ascent-adr scripts use a process substitution or | head: $(printf '%s\n' "$risky" | cut -c1-120 | tr '\n' ';')"; fi
 
+# status_of with a long ADR list (v0.4.32): an awk that stops at the first match must not
+# leave the writer on a closed pipe, or under pipefail the lookup returns 141 and set -e ends
+# the checker. 30000 rows is about 400 KB, far past any pipe buffer. The function is taken
+# from the script, so the test runs the shipped code.
+AWKNAME=status
+SOF=$(grep '^status_of()' "$CHECK")
+if [ -z "$SOF" ]; then bad "status_of() not found in check-decision-drift.sh"
+else
+  got=$(bash -c 'set -euo pipefail; eval "$1"; STAT=$(awk "BEGIN { for (i = 1; i <= 30000; i++) printf \"%d\taccepted\n\", i }"); st=$(status_of 1); printf "%s:" "$st"; st=$(status_of 40000); printf "%s" "$st"' _ "$SOF" 2>&1); rc=$?
+  if [ "$rc" = 0 ] && [ "$got" = "accepted:missing" ]; then ok; else bad "status_of on a 30000-row list: rc=$rc, got '$got' (want rc=0, accepted:missing)"; fi
+fi
+
 printf "test-check-decision-drift: %s/%s PASS (awk: %s)\n" "$PASS" "$((PASS + FAIL))" "$AWKS"
 [ "$FAIL" -eq 0 ]

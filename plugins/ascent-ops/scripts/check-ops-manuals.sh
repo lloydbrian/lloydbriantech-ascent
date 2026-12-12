@@ -101,7 +101,7 @@ GITNOTE=""; GIT_MO=""; GIT_TS=""
 TAB=$(printf '\t')
 gitcheck() {  # MANUAL -> "<commits|NOTE><TAB><changed sources|note><TAB><missing sources>"
   local m="$1" f desc src n changed missing=""
-  f=$(fm "$m"); desc=$(printf '%s\n' "$f" | sed -n 's/^describes:[ ]*//p' | head -1 | tr -d '"'"'"); src=$(printf '%s\n' "$f" | sources)
+  f=$(fm "$m"); desc=$(printf '%s\n' "$f" | sed -n 's/^describes:[ ]*//p' | awk 'NR == 1' | tr -d '"'"'"); src=$(printf '%s\n' "$f" | sources)
   if [ -z "$REPO" ]; then printf 'NOTE%ssource changes not checked: no --repo given%s' "$TAB" "$TAB"; return; fi
   while IFS= read -r s; do [ -n "$s" ] || continue; [ -e "$REPO/$s" ] || missing="$missing $s"; done <<EOF_SRC
 $src
@@ -115,7 +115,7 @@ EOF_SRC
   # shellcheck disable=SC2086
   n=$(cd "$REPO" && git log --oneline "$desc..HEAD" -- $src 2>/dev/null | grep -c . || true)
   # shellcheck disable=SC2086
-  changed=$(cd "$REPO" && git diff --name-only "$desc" HEAD -- $src 2>/dev/null | head -5 | tr '\n' ' ' || true)
+  changed=$(cd "$REPO" && git diff --name-only "$desc" HEAD -- $src 2>/dev/null | awk 'NR <= 5' | tr '\n' ' ' || true)
   printf '%s%s%s%s%s' "$n" "$TAB" "$changed" "$TAB" "$missing"
 }
 [ -f "$MO" ] && GIT_MO=$(gitcheck "$MO")

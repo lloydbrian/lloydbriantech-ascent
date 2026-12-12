@@ -105,8 +105,10 @@ Apply these checks, which mirror the plugin's skills step for step. Read
    `|safe`, `mark_safe(`); and SQL built from strings: an `execute`, `query`,
    `raw` or `$queryRawUnsafe` call whose `SELECT`/`INSERT`/`UPDATE`/`DELETE`
    string is joined with `+`, `%`, `.format(`, an f-string or `${`, worded
-   "verify". Literal-only assignments and placeholders (`$1`, `?`, `%s` with an
-   argument) are not findings. Skip commented lines.
+   "verify". Literal-only assignments (a trailing `//` or `/*` comment
+   included, but not code after a closed `/* */`), JavaScript's `|| safe`, placeholders (`$1`, `?`, `%s` with an
+   argument) and a `%` inside the string, such as a LIKE wildcard, are not
+   findings. Skip commented lines.
 8. **Dependencies** (dependency-check Steps 1, 2 and 4), by reading. Read the
    contract's `security:` section and `ops.version_pinning` (dependency-check
    Step 0); without one, use the enterprise defaults and say so. Then, with the

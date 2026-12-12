@@ -10,7 +10,7 @@ description: >-
   approval and the code that limits it, the caps, the prompts, the off switch
   and fine-tuning (AI-V1–V2, AI-M1–M3, AI-A1–A5, AI-P1, AI-K1, AI-F1). Read-only;
   never runs a model.
-version: 0.1.1
+version: 0.1.2
 allowed-tools: Read, Grep, Glob
 ---
 

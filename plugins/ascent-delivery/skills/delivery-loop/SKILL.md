@@ -8,7 +8,7 @@ description: >-
   finding verifier, fix and re-test, definition of done, an operator runbook,
   beta verification, a person's acceptance sign-off, prod and a release record.
   Claude never runs git writes or deploys: the operator does, from the runbook.
-version: 0.3.3
+version: 0.3.4
 allowed-tools: Read, Grep, Glob
 ---
 
@@ -75,7 +75,7 @@ Before renaming or removing anything, search the whole repository for references
 
 - Unit tests for every rule you added. A real-browser test (from `browser_test`) for anything a user touches.
 - For any "nothing was sent" or "nothing was stored" claim, record evidence of absence: a network trace or HAR, or a storage dump. A screenshot is not evidence of absence.
-- **Negative controls.** For each new rule, break it on purpose and confirm that a **named** test fails. A test that has never failed proves nothing. Restore the rule and confirm the test passes again.
+- **Negative controls.** For each new rule, break it on purpose and confirm that a **named** test fails. A test that has never failed proves nothing. Restore the rule and confirm the test passes again. A control must fail on every platform CI runs (GNU and BSD tools read the same pattern differently): check each control on each platform before the hand-off, not after CI.
 - Iterate on `fast_gate`. Run the full `gate` once before review.
 
 ### Step 4 — Gate, then independent review and verification
